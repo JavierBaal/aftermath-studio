@@ -337,6 +337,20 @@ async def test_agent_tools_respect_what_the_character_can_know(town):
     assert "Ion (ion): siblings; tension: old debt" in await call(later, "relationships")
 
 
+def test_round_agents_only_get_tools_for_what_their_task_lacks(town):
+    names = lambda tools: [t.name for t in tools]
+    assert names(agent_tools(town, "marta", 20)) == [
+        "what_i_know",
+        "relationships",
+        "character_profile",
+        "consult_bible",
+    ]
+    slim = agent_tools(town, "marta", 20, knowledge_in_task=True)
+    assert names(slim) == ["character_profile", "consult_bible"]
+    cut = agent_tools(town, "marta", 20, knowledge_in_task=True, facts_cut=True)
+    assert names(cut) == ["what_i_know", "character_profile", "consult_bible"]
+
+
 async def test_agent_tools_hide_other_profiles_and_future_arrivals(town):
     tools = agent_tools(town, "marta", 20)
     assert "Marta's secret" in await call(tools, "character_profile", {"id": "marta"})

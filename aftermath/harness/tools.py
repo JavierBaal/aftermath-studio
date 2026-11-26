@@ -45,9 +45,22 @@ class Tool:
 _NO_ARGS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
 
 
-def agent_tools(universe: Universe, character: str, day: int) -> list[Tool]:
+def agent_tools(
+    universe: Universe,
+    character: str,
+    day: int,
+    *,
+    knowledge_in_task: bool = False,
+    facts_cut: bool = False,
+) -> list[Tool]:
     """The standard tool set for a character agent on ``day``. The order and wording
-    are fixed, because tool definitions are part of the cached prefix."""
+    are fixed, because tool definitions are part of the cached prefix.
+
+    In a round, the task already carries what the character knows and their
+    relationships (``knowledge_in_task``), so ``relationships`` is left out and
+    ``what_i_know`` is offered only when the task's list of facts was cut
+    (``facts_cut``). Agents called those tools anyway when they were listed, which
+    cost a turn for nothing."""
     canon = universe.canon
     me = canon.get_character(character)
     if me is None:
@@ -115,7 +128,7 @@ def agent_tools(universe: Universe, character: str, day: int) -> list[Tool]:
             return f"No section {section!r}. Call consult_bible with no section to list them."
         return universe.read_document(rel).body.strip() or "(empty)"
 
-    return [
+    tools = [
         Tool(
             "what_i_know",
             "List the facts you know today, with when and how you learnt each one.",
@@ -153,3 +166,8 @@ def agent_tools(universe: Universe, character: str, day: int) -> list[Tool]:
             consult_bible,
         ),
     ]
+    if knowledge_in_task:
+        tools = [t for t in tools if t.name != "relationships"]
+        if not facts_cut:
+            tools = [t for t in tools if t.name != "what_i_know"]
+    return tools
