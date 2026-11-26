@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -76,3 +77,66 @@ class FakeProvider:
 
 async def no_sleep(_: float) -> None:
     return None
+
+
+# ------------------------------------------------------- a whole simulated world
+
+ROUND = re.compile(r"# Round (\S+): days (\d+) to (\d+)")
+ACTION = re.compile(r"\[(\w+/\d+)\] day (\d+)")
+WHO = re.compile(r"## What (.+?) knows")
+
+
+def character_answer(user: str, **overrides) -> str:
+    _, start, _ = ROUND.search(user).groups()
+    name = WHO.search(user).group(1)
+    turn = {
+        "intent": f"{name} wants a quiet week.",
+        "actions": [
+            {"day": int(start), "where": "the harbour", "what": f"{name} walks along the harbour."}
+        ],
+        "private": "I am tired.",
+    }
+    turn.update(overrides)
+    return json.dumps(turn)
+
+
+def referee_answer(user: str, *, skip_last: bool = False) -> str:
+    actions = ACTION.findall(user.split("## What the characters did")[1])
+    if skip_last:
+        actions = actions[:-1]
+    facts = [
+        {
+            "key": f"n{i}",
+            "text": f"Action {aid} happened.",
+            "day": int(day),
+            "from_actions": [aid],
+            "known_by": [{"character": aid.split("/")[0], "since_day": int(day), "how": "did it"}],
+        }
+        for i, (aid, day) in enumerate(actions, 1)
+    ]
+    return json.dumps(
+        {"summary": "A quiet week.", "facts": facts, "open_threads": ["Who rings the bell?"]}
+    )
+
+
+class World:
+    """Fake provider that plays every character and the referee."""
+
+    def __init__(self):
+        self.referee_calls = 0
+        self.character_calls = 0
+        self.referee_mode = "ok"  # ok | skip_once | always_bad
+        self.character_override = None
+
+    def __call__(self, body):
+        system, user = body["messages"][0]["content"], body["messages"][1]["content"]
+        if system.startswith("You are the referee"):
+            self.referee_calls += 1
+            if self.referee_mode == "always_bad":
+                return reply("not json")
+            skip = self.referee_mode == "skip_once" and self.referee_calls == 1
+            return reply(referee_answer(user, skip_last=skip), hit=500, miss=500)
+        self.character_calls += 1
+        if self.character_override and self.character_calls == 1:
+            return reply(json.dumps(self.character_override))
+        return reply(character_answer(user), hit=400, miss=200)

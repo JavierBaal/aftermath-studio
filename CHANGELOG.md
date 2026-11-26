@@ -21,6 +21,14 @@ All notable changes to this project are documented here. The format follows [Kee
 - Character profiles carry a `public` line in their front matter, shown to the referee and to the other characters; the secret stays private.
 - The referee closes open threads (with how they ended) and opens at most three per round; an action can no longer be both used and discarded; fact texts no longer repeat their day.
 
+- MCP server (`aftermath.server`, started with `python -m aftermath`): the first twelve tools for Claude. Session: `open_session`, `close_session` (summary in `sessions/`, committed) and `record_disagreement`. Universe: `create_universe`, `read_document`, `write_document`, `create_character` and `relate`. Simulation: `run_trial` and `run_arc` as background tasks, `task_status` and `round_summary`. The bible, profiles and relationships are frozen while a simulation runs. The server finds its `.env` through `AFTERMATH_ENV`, the working folder or the repository, and reads a relative universes folder next to that `.env`.
+- `run_arc` reports progress before and after each round.
+
+### Changed
+
+- In a round, characters no longer get the `relationships` tool, nor `what_i_know` unless their task's list of facts was cut: both are already in the task, and agents called them anyway.
+- The MCP SDK is pinned to version 2 (`mcp>=2.3,<3`).
+
 ### Fixed
 
 - `pip install -e .` failed because the build backend could not find the `aftermath` package.

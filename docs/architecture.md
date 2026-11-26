@@ -101,6 +101,10 @@ The server exposes 35 tools in six families. Long operations (a round, an audio 
 
 **How `candidates` ranks (US-14).** "Dramatic strength" is measured mostly from the canon's knowledge table: the strongest material is an asymmetry, a fact one character knows about another that the other does not know they know, or two characters misreading the same fact. The `knowledge` table finds those pairs directly; the characters' private lines in the round reports say how each one reads them. Found in the first real run: Ion says "I never forgot" on the pier meaning the debt, Marta hears it as her old secret, and the shell with her voice is in Ion's jar without her knowing. Candidates are ranked by that kind of gap first, then by how long the character has been off screen.
 
+**How the server runs.** One `Studio` object per server process holds the open universes and the background tasks; `aftermath/server/app.py` only maps each tool to a `Studio` method and turns expected failures into tool errors with a readable message. Every tool is async, so it runs on the event loop's thread: the canon's SQLite connections belong to that thread, and so do the simulations. A simulation is an asyncio task in the server process, one at a time per universe; while it runs, the bible, the profiles and the relationships cannot change, so an arc never mixes two versions of the world. Tasks do not survive a restart, but every finished round is already in the canon. A session summary is a Markdown file in `sessions/`, and `close_session` commits the universe.
+
+**Implemented so far:** `open_session`, `close_session`, `record_disagreement` (which also resolves an open disagreement by id), `create_universe` (empty, or copied from an example), `read_document` (a folder path lists documents), `write_document` (keeps the front matter unless given a new one), `create_character` (requires the `public` line), `relate` (with `end` to close a relationship), `run_trial` (one or two rounds, reports under `arcs/_trials/trial-N/`), `run_arc`, `task_status` and `round_summary`.
+
 Two things are deliberately not tools, because Claude does them directly: writing the episode prose (Claude writes it and stores it with `save_version`), and designing voices (Claude uses the ElevenLabs MCP connector and stores the `voice_id` in the profile with `write_document`).
 
 ## Agent harness
@@ -116,7 +120,7 @@ The harness is a short, purpose-built loop over any OpenAI-compatible chat API. 
 
 The first three blocks form the prefix the provider caches. Changing a comma in the core invalidates the cache for the whole universe, so amendments are batched and never applied mid-arc.
 
-**Agent tools:** `consult_bible` (places and background), `character_profile`, `relationships` and `what_i_know`. All of them return only what that agent can know at that date; the harness applies the filter, not the model.
+**Agent tools:** `consult_bible` (places and background), `character_profile`, `relationships` and `what_i_know`. All of them return only what that agent can know at that date; the harness applies the filter, not the model. In a round, the task already carries what the character knows and their relationships, so characters only get `character_profile` and `consult_bible`, plus `what_i_know` when the task's list of facts had to be cut. In the first real runs they called the redundant tools anyway, a turn each for nothing.
 
 **The loop:** call → if the model asks for tools, run them and return the results → repeat until a final answer, with at most 6 turns per agent.
 

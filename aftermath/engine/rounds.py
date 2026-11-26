@@ -343,7 +343,13 @@ async def run_round(
                 prefix=Prefix(char_role, core, profile),
                 task=character_task(state, cid, spec),
                 output_model=CharacterTurn,
-                tools=agent_tools(state, cid, spec.as_of),
+                tools=agent_tools(
+                    state,
+                    cid,
+                    spec.as_of,
+                    knowledge_in_task=True,
+                    facts_cut=len(state.canon.what_knows(cid, spec.as_of)) > MAX_FACTS_SHOWN,
+                ),
                 caps=engine.character_caps,
                 meter=meter,
                 canon=log,
@@ -438,9 +444,14 @@ async def run_arc(
     characters: list[str] | None = None,
     max_cost_usd: float = 1.0,
     trial: bool = False,
+    on_progress: Callable[[str, RoundSpec, float], None] | None = None,
 ) -> ArcOutcome:
     """Simulate ``rounds`` consecutive rounds. A failure stops the arc where it is: the
-    rounds already done stay in the canon (or in the trial's reports)."""
+    rounds already done stay in the canon (or in the trial's reports).
+
+    ``on_progress`` is called with ``"start"`` before each round and ``"done"`` after
+    it, together with the round and what has been spent so far (USD)."""
+    report_progress = on_progress or (lambda *_: None)
     universe = engine.universe
     meter = CostMeter(max_cost_usd)
     end_day = start_day + rounds * days_per_round - 1
@@ -469,10 +480,12 @@ async def run_arc(
                 c.id for c in state.canon.characters("active") if c.arrival_day <= last
             ]
             spec = RoundSpec(f"{arc_id}-r{n + 1}", arc_id, first, last, who)
+            report_progress("start", spec, meter.spent)
             try:
                 outcome.rounds.append(
                     await run_round(engine, spec, meter, state=state, trial=trial)
                 )
+                report_progress("done", spec, meter.spent)
             except (RoundAborted, AgentFailed, CapReached) as ex:
                 outcome.stopped = f"{spec.id}: {type(ex).__name__}: {ex}"
                 universe.canon.log_event(

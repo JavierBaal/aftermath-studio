@@ -31,23 +31,51 @@ A single local Python process acts as an MCP server for Claude, runs the simulat
 
 ## Getting started
 
-There is no MCP server yet. What works today is the canon store, the agent harness and the simulation engine, and you can check that your provider key works with the example universe:
+Install it and put your provider key in `.env`:
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate          # on Windows: .venv\Scripts\activate
 pip install -e .
 cp .env.example .env          # then put your key in AGENTS_API_KEY
-python -m aftermath.harness.smoke
 ```
 
-To run a whole round, with every character and the referee writing to the canon (about one US cent; add `--language es` to get it in Spanish, `--keep` to keep the universe and read its reports):
+### Connect it to Claude
+
+Add the server to the Claude desktop app's configuration (Settings → Developer → Edit config, the file `claude_desktop_config.json`) and restart the app. Use the full path of the virtual environment's Python and of your `.env`:
+
+```json
+{
+  "mcpServers": {
+    "aftermath-studio": {
+      "command": "/path/to/aftermath-studio/.venv/bin/python",
+      "args": ["-m", "aftermath"],
+      "env": { "AFTERMATH_ENV": "/path/to/aftermath-studio/.env" }
+    }
+  }
+}
+```
+
+On Windows the command is `C:\\path\\to\\aftermath-studio\\.venv\\Scripts\\python.exe`, with the backslashes doubled. A relative `AFTERMATH_UNIVERSES_DIR` in the `.env` (`./universes` by default) is read next to that `.env`, wherever the app starts the server from.
+
+Then ask Claude to open a session. These tools are ready:
+
+| Family | Tools |
+| --- | --- |
+| Session | `open_session`, `close_session`, `record_disagreement` |
+| Universe | `create_universe`, `read_document`, `write_document`, `create_character`, `relate` |
+| Simulation | `run_trial`, `run_arc`, `task_status`, `round_summary` |
+
+Simulations run in the background: `run_trial` and `run_arc` return a task id at once and Claude polls `task_status`. A one-week round with two characters costs under one US cent on DeepSeek.
+
+### Without Claude
+
+Two smoke tests check your provider key and the engine on the [example universe](examples/salt-harbour/). The first plays three short character turns and prints the cache hits, the estimated cost and your balance before and after; the second runs whole rounds with the referee (add `--language es` to get them in Spanish, `--keep` to keep the universe and read its reports):
 
 ```bash
+python -m aftermath.harness.smoke
 python -m aftermath.engine.smoke --rounds 1
 ```
-
-The first smoke test plays three short character turns in the [example universe](examples/salt-harbour/) and prints what each character does, how many tokens came from the provider's cache, the estimated cost (normally well under one US cent) and your balance before and after.
 
 To follow the design, start with:
 

@@ -1,5 +1,4 @@
 import json
-import re
 from datetime import UTC, datetime
 
 import pytest
@@ -10,67 +9,7 @@ from aftermath.engine import Engine, RoundSpec, run_arc, run_round
 from aftermath.harness import ChatClient, CostMeter, load_rates
 from aftermath.harness.smoke import EXAMPLE
 
-from .fakes import FakeProvider, no_sleep, reply
-
-ROUND = re.compile(r"# Round (\S+): days (\d+) to (\d+)")
-ACTION = re.compile(r"\[(\w+/\d+)\] day (\d+)")
-WHO = re.compile(r"## What (.+?) knows")
-
-
-def character_answer(user: str, **overrides) -> str:
-    _, start, _ = ROUND.search(user).groups()
-    name = WHO.search(user).group(1)
-    turn = {
-        "intent": f"{name} wants a quiet week.",
-        "actions": [
-            {"day": int(start), "where": "the harbour", "what": f"{name} walks along the harbour."}
-        ],
-        "private": "I am tired.",
-    }
-    turn.update(overrides)
-    return json.dumps(turn)
-
-
-def referee_answer(user: str, *, skip_last: bool = False) -> str:
-    actions = ACTION.findall(user.split("## What the characters did")[1])
-    if skip_last:
-        actions = actions[:-1]
-    facts = [
-        {
-            "key": f"n{i}",
-            "text": f"Action {aid} happened.",
-            "day": int(day),
-            "from_actions": [aid],
-            "known_by": [{"character": aid.split("/")[0], "since_day": int(day), "how": "did it"}],
-        }
-        for i, (aid, day) in enumerate(actions, 1)
-    ]
-    return json.dumps(
-        {"summary": "A quiet week.", "facts": facts, "open_threads": ["Who rings the bell?"]}
-    )
-
-
-class World:
-    """Fake provider that plays every character and the referee."""
-
-    def __init__(self):
-        self.referee_calls = 0
-        self.character_calls = 0
-        self.referee_mode = "ok"  # ok | skip_once | always_bad
-        self.character_override = None
-
-    def __call__(self, body):
-        system, user = body["messages"][0]["content"], body["messages"][1]["content"]
-        if system.startswith("You are the referee"):
-            self.referee_calls += 1
-            if self.referee_mode == "always_bad":
-                return reply("not json")
-            skip = self.referee_mode == "skip_once" and self.referee_calls == 1
-            return reply(referee_answer(user, skip_last=skip), hit=500, miss=500)
-        self.character_calls += 1
-        if self.character_override and self.character_calls == 1:
-            return reply(json.dumps(self.character_override))
-        return reply(character_answer(user), hit=400, miss=200)
+from .fakes import FakeProvider, World, character_answer, no_sleep, referee_answer, reply
 
 
 @pytest.fixture
@@ -284,3 +223,16 @@ def test_report_does_not_double_quotes():
     assert _unquote("««Ya está puesto, mujer.»»") == "Ya está puesto, mujer."
     assert _unquote('"Nada."') == "Nada."
     assert _unquote("Nada.") == "Nada."
+
+
+async def test_characters_get_no_tools_for_what_their_task_already_says(setup):
+    engine, _world, provider = setup
+    spec = RoundSpec("a1-r1", "a1", 3, 9, ["marta", "ion"])
+    await run_round(engine, spec, CostMeter(1.0))
+    character_calls = [
+        r
+        for r in provider.requests
+        if not r["messages"][0]["content"].startswith("You are the referee")
+    ]
+    names = {t["function"]["name"] for r in character_calls for t in r.get("tools", [])}
+    assert names == {"character_profile", "consult_bible"}
