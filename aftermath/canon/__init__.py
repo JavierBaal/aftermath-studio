@@ -3,6 +3,7 @@ facts, knowledge, relationships, threads, arcs, episodes, disagreements, events)
 
 from .frontmatter import Document, loads
 from .store import (
+    Arc,
     Canon,
     CanonError,
     Character,
@@ -11,12 +12,14 @@ from .store import (
     Knower,
     KnownFact,
     Relationship,
+    Round,
     Thread,
     rebuild,
 )
 from .universe import Universe, create_universe, default_universes_dir, open_universe
 
 __all__ = [
+    "Arc",
     "Canon",
     "CanonError",
     "Character",
@@ -26,6 +29,7 @@ __all__ = [
     "Knower",
     "KnownFact",
     "Relationship",
+    "Round",
     "Thread",
     "Universe",
     "create_universe",

@@ -14,6 +14,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - Agent harness (`aftermath.harness`): async client for OpenAI-compatible APIs with retries and DeepSeek's balance endpoint; cost per call from a hand-maintained rates file with peak and off-peak bands; prompt prefix assembled for the provider's cache; agent tools (`what_i_know`, `relationships`, `character_profile`, `consult_bible`) filtered by the canon; the agent loop with tool calls, pydantic-validated answers, one retry that shows the error, a turn cap and a spending cap; parallel rounds with a second chance for failed agents and an abort when more than half fail.
 - Example universe, Salt Harbour, as a seed (`examples/salt-harbour/`), and `python -m aftermath.harness.smoke` to check a provider key and the cache with three real character turns.
 
+- Simulation engine (`aftermath.engine`): character turns (actions with day, place, people present, words said aloud and facts passed on, plus a private line) and the referee's resolution (new facts with sources and witnesses, learning, conflicts, discards, open threads), both validated against the canon; `run_round` writes the result in one transaction with a readable report; `run_arc` chains rounds and commits the universe; trials run on a scratch copy of the canon.
+- `python -m aftermath.engine.smoke` runs a real arc on the example universe.
+- Agent loop: identical repeated tool calls are answered with a pointer instead of being run again; a `validate` hook sends semantic problems back to the model once.
+
 ### Fixed
 
 - `pip install -e .` failed because the build backend could not find the `aftermath` package.

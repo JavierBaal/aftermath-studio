@@ -81,6 +81,24 @@ class Thread(BaseModel):
     created_at: str
 
 
+class Arc(BaseModel):
+    id: str
+    start_day: int
+    end_day: int
+    status: Literal["planned", "running", "done", "discarded"]
+    trial: bool
+    summary: str
+
+
+class Round(BaseModel):
+    id: str
+    arc: str
+    start_day: int
+    end_day: int
+    active_characters: list[str]
+    status: Literal["planned", "running", "done", "failed"]
+
+
 class Disagreement(BaseModel):
     id: int
     topic: str
@@ -445,6 +463,73 @@ class Canon:
             raise CanonError(f"unknown thread {id!r}")
         return Thread.model_validate(dict(row))
 
+    # -------------------------------------------------------------- arcs, rounds
+
+    def create_arc(self, id: str, start_day: int, end_day: int) -> Arc:
+        if self.get_arc(id):
+            raise CanonError(f"arc {id!r} already exists")
+        with self.transaction():
+            self._conn.execute(
+                "INSERT INTO arcs (id, start_day, end_day, status) VALUES (?, ?, ?, 'running')",
+                (id, start_day, end_day),
+            )
+        return self.get_arc(id)
+
+    def get_arc(self, id: str) -> Arc | None:
+        row = self._conn.execute("SELECT * FROM arcs WHERE id = ?", (id,)).fetchone()
+        return Arc.model_validate(dict(row)) if row else None
+
+    def arcs(self) -> list[Arc]:
+        rows = self._conn.execute("SELECT * FROM arcs ORDER BY start_day, id")
+        return [Arc.model_validate(dict(r)) for r in rows]
+
+    def finish_arc(self, id: str, status: Literal["done", "discarded"], summary: str = "") -> Arc:
+        if not self.get_arc(id):
+            raise CanonError(f"unknown arc {id!r}")
+        with self.transaction():
+            self._conn.execute(
+                "UPDATE arcs SET status = ?, summary = ? WHERE id = ?", (status, summary, id)
+            )
+        return self.get_arc(id)
+
+    def record_round(
+        self,
+        id: str,
+        arc: str,
+        start_day: int,
+        end_day: int,
+        active_characters: list[str],
+        status: Literal["done", "failed"],
+    ) -> Round:
+        with self.transaction():
+            self._conn.execute(
+                """INSERT INTO rounds (id, arc, start_day, end_day, active_characters, status)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (id, arc, start_day, end_day, json.dumps(active_characters), status),
+            )
+        return self.rounds(arc)[-1]
+
+    def rounds(self, arc: str | None = None) -> list[Round]:
+        sql, args = "SELECT * FROM rounds", ()
+        if arc:
+            sql, args = sql + " WHERE arc = ?", (arc,)
+        out = []
+        for r in self._conn.execute(sql + " ORDER BY start_day, rowid", args):
+            row = dict(r)
+            row["active_characters"] = json.loads(row["active_characters"])
+            out.append(Round.model_validate(row))
+        return out
+
+    def last_day(self) -> int:
+        """The latest in-world day the canon has reached (end of the last finished round,
+        or the latest fact)."""
+        row = self._conn.execute(
+            """SELECT MAX(d) FROM (
+                 SELECT MAX(end_day) AS d FROM rounds WHERE status = 'done'
+                 UNION ALL SELECT MAX(day) FROM facts WHERE status = 'active')"""
+        ).fetchone()
+        return row[0] if row and row[0] is not None else 0
+
     # ------------------------------------------------------------- disagreements
 
     def record_disagreement(
@@ -529,6 +614,15 @@ class Canon:
         return self._conn.execute(
             "SELECT COALESCE(SUM(cost_usd), 0) FROM events WHERE id > ?", (since_id,)
         ).fetchone()[0]
+
+    # ------------------------------------------------------------------- scratch
+
+    def scratch_copy(self, path: str | os.PathLike) -> Canon:
+        """A throwaway copy of this canon at ``path``, with no dump: what a trial
+        simulation writes there never reaches the real canon (US-36)."""
+        target = _connect(Path(path))
+        self._conn.backup(target)
+        return Canon(target, None)
 
     # ----------------------------------------------------------------- internals
 

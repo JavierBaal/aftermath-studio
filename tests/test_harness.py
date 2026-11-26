@@ -206,7 +206,7 @@ async def test_one_validation_retry_with_the_error_shown():
     result = await run(provider)
     assert result.validation_retries == 1
     feedback = provider.requests[1]["messages"][-1]["content"]
-    assert "reason" in feedback and "only the JSON" in feedback
+    assert "reason" in feedback and "only the corrected JSON" in feedback
 
 
 async def test_second_bad_answer_fails_the_agent():
@@ -389,3 +389,35 @@ async def test_smoke_runs_end_to_end_against_a_fake(monkeypatch, capsys):
     assert code == 0, out
     assert out.count("does:  mends") == 3
     assert "Balance USD" in out
+
+
+async def test_repeated_tool_calls_are_not_run_twice():
+    from aftermath.harness import Tool
+
+    runs = []
+    t = Tool(
+        "look", "d", {"type": "object", "properties": {}}, lambda a: runs.append(a) or "the sea"
+    )
+    provider = FakeProvider(
+        [
+            tool_reply(("look", {"at": "pier"})),
+            tool_reply(("look", '{ "at" : "pier" }'), ("look", {"at": "bar"})),
+            reply('{"action": "a", "reason": "b"}'),
+        ]
+    )
+    await run(provider, tools=[t])
+    assert runs == [{"at": "pier"}, {"at": "bar"}]
+    assert "already called look" in provider.requests[2]["messages"][-2]["content"]
+
+
+async def test_semantic_validation_feeds_the_retry():
+    provider = FakeProvider(
+        [reply('{"action": "flies", "reason": "b"}'), reply('{"action": "walks", "reason": "b"}')]
+    )
+
+    def no_flying(t):
+        return ["nobody can fly in this world"] if t.action == "flies" else []
+
+    result = await run(provider, validate=no_flying)
+    assert result.output.action == "walks"
+    assert "nobody can fly" in provider.requests[1]["messages"][-1]["content"]

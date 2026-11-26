@@ -31,7 +31,7 @@ A single local Python process acts as an MCP server for Claude, runs the simulat
 
 ## Getting started
 
-There is no MCP server yet. What works today is the canon store and the agent harness, and you can check that your provider key works with the example universe:
+There is no MCP server yet. What works today is the canon store, the agent harness and the simulation engine, and you can check that your provider key works with the example universe:
 
 ```bash
 python -m venv .venv
@@ -41,7 +41,13 @@ cp .env.example .env          # then put your key in AGENTS_API_KEY
 python -m aftermath.harness.smoke
 ```
 
-The smoke test plays three short character turns in the [example universe](examples/salt-harbour/) and prints what each character does, how many tokens came from the provider's cache, the estimated cost (normally well under one US cent) and your balance before and after.
+To run a whole round, with every character and the referee writing to the canon (about one US cent; add `--language es` to get it in Spanish, `--keep` to keep the universe and read its reports):
+
+```bash
+python -m aftermath.engine.smoke --rounds 1
+```
+
+The first smoke test plays three short character turns in the [example universe](examples/salt-harbour/) and prints what each character does, how many tokens came from the provider's cache, the estimated cost (normally well under one US cent) and your balance before and after.
 
 To follow the design, start with:
 

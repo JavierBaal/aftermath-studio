@@ -106,14 +106,22 @@ async def run_agent[T: BaseModel](
     actor: str = "",
     operation: str = "",
     temperature: float | None = None,
+    validate: Callable[[T], list[str]] | None = None,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> AgentResult[T]:
+    """Run one agent to a validated answer.
+
+    ``validate`` checks what pydantic cannot (ids that must exist, dates inside a
+    range...). Its problems are handled like a malformed answer: shown to the model
+    once, then the agent fails.
+    """
     caps = caps or Caps()
     messages = build_messages(prefix, task)
     by_name = {t.name: t for t in tools}
     specs = [t.spec() for t in tools] or None
     fingerprint = prefix.fingerprint()
     spent, usage, retries, called = 0.0, Usage(), 0, []
+    seen: set[tuple[str, str]] = set()
 
     for turn in range(1, caps.max_turns + 1):
         meter.check()
@@ -156,13 +164,16 @@ async def run_agent[T: BaseModel](
             messages.append(resp.as_message())
             for call in resp.tool_calls:
                 called.append(call.name)
-                messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": call.id,
-                        "content": await _run_tool(by_name, call.name, call.arguments),
-                    }
-                )
+                key = (call.name, _canonical(call.arguments))
+                if key in seen:
+                    content = (
+                        f"You already called {call.name} with these arguments; the result is "
+                        "earlier in this conversation. Use it, or answer now."
+                    )
+                else:
+                    seen.add(key)
+                    content = await _run_tool(by_name, call.name, call.arguments)
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
             continue
 
         try:
@@ -171,22 +182,25 @@ async def run_agent[T: BaseModel](
                     f"the answer was cut off at {caps.max_output_tokens} tokens; be shorter"
                 )
             output = parse_output(resp.content, output_model)
+            problems = validate(output) if validate else []
+            if problems:
+                raise _Unreadable("; ".join(problems[:12]))
         except _Unreadable as problem:
             if retries:
                 raise AgentFailed(
-                    f"{actor or 'agent'}: unreadable answer after a retry: {problem}"
+                    f"{actor or 'agent'}: answer not accepted after a retry: {problem}"
                 ) from None
             if last_turn:
                 raise AgentFailed(
-                    f"{actor or 'agent'}: unreadable answer on the last turn: {problem}"
+                    f"{actor or 'agent'}: answer not accepted on the last turn: {problem}"
                 ) from None
             retries += 1
             messages.append({"role": "assistant", "content": resp.content or ""})
             messages.append(
                 {
                     "role": "user",
-                    "content": f"Your answer could not be read: {problem}. "
-                    "Answer again with only the JSON object.",
+                    "content": f"Your answer was not accepted: {problem}. "
+                    "Answer again with only the corrected JSON object.",
                 }
             )
             continue
@@ -209,6 +223,13 @@ async def _run_tool(tools: dict[str, Tool], name: str, arguments: str) -> str:
         return await tool.run(args)
     except Exception as ex:  # noqa: BLE001 - a broken tool must not kill the agent
         return f"Error: {type(ex).__name__}: {ex}"
+
+
+def _canonical(arguments: str) -> str:
+    try:
+        return json.dumps(json.loads(arguments or "{}"), sort_keys=True)
+    except ValueError:
+        return arguments
 
 
 def summarize(result: AgentResult[Any]) -> dict[str, Any]:

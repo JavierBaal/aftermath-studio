@@ -1,0 +1,103 @@
+"""What each role answers. Field descriptions are part of the prompt: the models read them."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+# ------------------------------------------------------------------- characters
+
+
+class Tell(BaseModel):
+    fact_id: str = Field(description="Id of a fact you know, as listed in your facts (e.g. F0007).")
+    to: list[str] = Field(description="Ids of the characters you tell it to.")
+
+
+class Action(BaseModel):
+    day: int = Field(description="In-world day on which it happens, inside this round's days.")
+    where: str = Field(description="Place, briefly.")
+    what: str = Field(
+        description="What the character does, in the third person and present tense, concrete "
+        "and observable. One or two sentences."
+    )
+    with_characters: list[str] = Field(
+        default_factory=list, description="Ids of other characters present. Empty if alone."
+    )
+    said_aloud: str | None = Field(
+        default=None, description="The words said aloud that matter, verbatim, or null."
+    )
+    tells: list[Tell] = Field(
+        default_factory=list,
+        description="Facts the character passes on to someone in this action. Only facts they know.",
+    )
+
+
+class CharacterTurn(BaseModel):
+    intent: str = Field(
+        description="What the character wants out of these days, in the third person. One sentence."
+    )
+    actions: list[Action] = Field(min_length=1, max_length=3)
+    private: str = Field(
+        description="In the first person: what the character feels, hides or fears and does not "
+        "show. Nobody in the world reads this."
+    )
+
+
+# ---------------------------------------------------------------------- referee
+
+
+class Witness(BaseModel):
+    character: str = Field(description="Character id.")
+    since_day: int = Field(description="Day from which they know it.")
+    how: str = Field(
+        description="How they know it, briefly: 'did it', 'saw it', 'was told by Ion'..."
+    )
+
+
+class NewFact(BaseModel):
+    key: str = Field(
+        description="A short local key for this fact, unique in your answer: n1, n2..."
+    )
+    text: str = Field(description="The fact, in one or two plain sentences, as true in the world.")
+    day: int = Field(description="Day on which it happened, inside this round's days.")
+    from_actions: list[str] = Field(
+        min_length=1, description="Ids of the actions it comes from (several if you merged them)."
+    )
+    known_by: list[Witness] = Field(
+        min_length=1, description="Everyone who knows it, and since when."
+    )
+
+
+class Learning(BaseModel):
+    character: str
+    fact_id: str = Field(description="Id of a fact already in the canon (F0007...).")
+    since_day: int
+    how: str
+
+
+class Conflict(BaseModel):
+    between: list[str] = Field(description="Ids of the actions that clash.")
+    decision: str
+    reason: str
+
+
+class Discard(BaseModel):
+    action_id: str
+    reason: str
+
+
+class RoundResolution(BaseModel):
+    summary: str = Field(
+        description="Three or four sentences on what happened in these days, readable by anyone."
+    )
+    facts: list[NewFact]
+    learned: list[Learning] = Field(
+        default_factory=list,
+        description="Existing canon facts that someone learns this round (because they were told, "
+        "overheard, or saw the evidence).",
+    )
+    conflicts: list[Conflict] = Field(default_factory=list)
+    discarded: list[Discard] = Field(default_factory=list)
+    open_threads: list[str] = Field(
+        default_factory=list,
+        description="New open questions, promises or mysteries planted this round, one sentence each.",
+    )
