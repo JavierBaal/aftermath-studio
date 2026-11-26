@@ -60,6 +60,10 @@ class Engine:
     def max_facts(self) -> int:
         return int((self.universe.config.get("settings") or {}).get("max_facts_per_round") or 8)
 
+    @property
+    def max_threads(self) -> int:
+        return int((self.universe.config.get("settings") or {}).get("max_threads_per_round") or 3)
+
     def core(self) -> str:
         return self.universe.read_document("bible/core.md").body
 
@@ -126,7 +130,9 @@ def character_task(state: Universe, cid: str, spec: RoundSpec) -> str:
     if not rels:
         lines.append("- None on record.")
     lines += ["", "## Other people in this world"]
-    lines += [f"- {o.id}: {o.name}" for o in _others(canon, cid, spec)] or ["- Nobody else yet."]
+    lines += [_who(state, o.id, o.name) for o in _others(canon, cid, spec)] or [
+        "- Nobody else yet."
+    ]
     lines += [
         "",
         "## Your task",
@@ -137,6 +143,11 @@ def character_task(state: Universe, cid: str, spec: RoundSpec) -> str:
         ),
     ]
     return "\n".join(lines)
+
+
+def _who(state: Universe, cid: str, name: str) -> str:
+    public = state.public_description(cid)
+    return f"- {cid}: {name}" + (f". {public}" if public else "")
 
 
 def _others(canon: Canon, cid: str, spec: RoundSpec):
@@ -200,11 +211,14 @@ def referee_task(
 ) -> tuple[str, set[str]]:
     canon = state.canon
     lines = [f"# Round {spec.id}: days {spec.start_day} to {spec.end_day}", "", "## Characters"]
-    lines += [
-        f"- {c.id}: {c.name} ({c.status}, in the world from day {c.arrival_day})"
-        for c in canon.characters()
-        if c.arrival_day <= spec.end_day
-    ]
+    lines.append("Their public descriptions are canon: what everybody in the world knows.")
+    for c in canon.characters():
+        if c.arrival_day <= spec.end_day:
+            public = state.public_description(c.id)
+            lines.append(
+                f"- {c.id}: {c.name} ({c.status}, in the world from day {c.arrival_day})"
+                + (f". {public}" if public else "")
+            )
     facts = canon.facts(until_day=spec.as_of)
     shown = facts[-MAX_CANON_FOR_REFEREE:]
     lines += ["", f"## Canon so far (facts up to day {spec.as_of}; {len(shown)} of {len(facts)})"]
@@ -235,7 +249,7 @@ def referee_task(
 
 
 def validate_resolution(
-    state: Universe, spec: RoundSpec, action_ids: set[str], max_facts: int
+    state: Universe, spec: RoundSpec, action_ids: set[str], max_facts: int, max_threads: int = 3
 ) -> Callable[[RoundResolution], list[str]]:
     canon = state.canon
     present = {c.id: c for c in canon.characters() if c.arrival_day <= spec.end_day}
@@ -263,6 +277,12 @@ def validate_resolution(
         discarded = {d.action_id for d in r.discarded}
         for d in discarded - action_ids:
             p.append(f"discarded: unknown action {d!r}")
+        both = cited & discarded
+        if both:
+            p.append(
+                f"actions both used in a fact and discarded: {', '.join(sorted(both))}; "
+                "discard only actions that did not happen"
+            )
         missing = action_ids - cited - discarded
         if missing:
             p.append(f"actions neither used nor discarded: {', '.join(sorted(missing))}")
@@ -278,6 +298,12 @@ def validate_resolution(
                 p.append(f"learned: {le.character} cannot learn {le.fact_id} on day {le.since_day}")
             if le.character not in present:
                 p.append(f"learned: unknown character {le.character!r}")
+        open_ids = {t.id for t in canon.threads()}
+        for ct in r.closed_threads:
+            if ct.thread_id not in open_ids:
+                p.append(f"closed_threads: {ct.thread_id!r} is not an open thread")
+        if len(r.open_threads) > max_threads:
+            p.append(f"{len(r.open_threads)} new threads; the limit is {max_threads}")
         return p
 
     return check
@@ -344,7 +370,7 @@ async def run_round(
         client=engine.client,
         rates=engine.rates,
         model=engine.referee_model,
-        prefix=Prefix(referee_role(engine.language, engine.max_facts), core),
+        prefix=Prefix(referee_role(engine.language, engine.max_facts, engine.max_threads), core),
         task=task,
         output_model=RoundResolution,
         caps=engine.referee_caps,
@@ -352,7 +378,7 @@ async def run_round(
         canon=log,
         actor="referee",
         operation=spec.id,
-        validate=validate_resolution(state, spec, action_ids, engine.max_facts),
+        validate=validate_resolution(state, spec, action_ids, engine.max_facts, engine.max_threads),
         clock=engine.clock,
     )
     resolution = ref.output
@@ -368,6 +394,8 @@ async def run_round(
                 canon.grant_knowledge(w.character, fact.id, w.since_day, w.how)
         for le in resolution.learned:
             canon.grant_knowledge(le.character, le.fact_id, le.since_day, le.how)
+        for ct in resolution.closed_threads:
+            canon.close_thread(ct.thread_id, spec.end_day, closed_in=f"{spec.id}: {ct.how}")
         for t in resolution.open_threads:
             thread_ids.append(canon.open_thread(t, spec.end_day, opened_in=spec.id).id)
         if canon.get_arc(spec.arc) is None:

@@ -89,6 +89,9 @@ def agent_tools(universe: Universe, character: str, day: int) -> list[Tool]:
             r for r in canon.relationships(character=character, day=day) if other.id in (r.a, r.b)
         ]
         known = f"{other.name} ({other.id}), status: {other.status}."
+        public = universe.public_description(other.id)
+        if public:
+            known += f" {public}"
         if rel:
             known += (
                 f" To you: {rel[0].type}"

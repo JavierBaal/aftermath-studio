@@ -113,6 +113,18 @@ class Universe:
                 out += [p.relative_to(self.root).as_posix() for p in base.rglob("*.md")]
         return sorted(out)
 
+    def public_description(self, character: str) -> str:
+        """What everybody in the world knows about a character: the ``public`` field of
+        their profile's front matter. The rest of the profile (secret, fears, inner life)
+        stays with the character's own agent."""
+        c = self.canon.get_character(character)
+        if c is None:
+            raise CanonError(f"unknown character {character!r}")
+        try:
+            return str(self.read_document(c.profile).meta.get("public") or "").strip()
+        except CanonError:
+            return ""
+
     def core_words(self) -> int:
         """Words in the core, which goes in front of every agent call; keep it under
         ``CORE_WORD_LIMIT``."""

@@ -60,6 +60,9 @@ def write_round(
         ]
     if resolution.open_threads:
         out += ["", "**New open threads**", ""] + [f"- {t}" for t in resolution.open_threads]
+    if resolution.closed_threads:
+        out += ["", "**Closed threads**", ""]
+        out += [f"- {c.thread_id}: {c.how}" for c in resolution.closed_threads]
 
     if resolution.conflicts:
         out += ["", "## Conflicts", ""]

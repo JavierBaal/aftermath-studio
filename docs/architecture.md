@@ -99,6 +99,8 @@ The server exposes 35 tools in six families. Long operations (a round, an audio 
 | Episodes and production | `candidates`, `interview`, `save_version`, `cold_read`, `voice_script`, `render_audio`, `visual_script`, `cost` | Phase 2 | US-14–18, US-24, US-29, US-44–46 |
 | Shared desk | `get_user_context`, `point_to`, `annotate`, `begin_intervention`, `end_intervention` | Both | US-39–41 |
 
+**How `candidates` ranks (US-14).** "Dramatic strength" is measured mostly from the canon's knowledge table: the strongest material is an asymmetry, a fact one character knows about another that the other does not know they know, or two characters misreading the same fact. The `knowledge` table finds those pairs directly; the characters' private lines in the round reports say how each one reads them. Found in the first real run: Ion says "I never forgot" on the pier meaning the debt, Marta hears it as her old secret, and the shell with her voice is in Ion's jar without her knowing. Candidates are ranked by that kind of gap first, then by how long the character has been off screen.
+
 Two things are deliberately not tools, because Claude does them directly: writing the episode prose (Claude writes it and stores it with `save_version`), and designing voices (Claude uses the ElevenLabs MCP connector and stores the `voice_id` in the profile with `write_document`).
 
 ## Agent harness
@@ -117,6 +119,8 @@ The first three blocks form the prefix the provider caches. Changing a comma in 
 **Agent tools:** `consult_bible` (places and background), `character_profile`, `relationships` and `what_i_know`. All of them return only what that agent can know at that date; the harness applies the filter, not the model.
 
 **The loop:** call → if the model asks for tools, run them and return the results → repeat until a final answer, with at most 6 turns per agent.
+
+**Public and private profiles.** A character profile's front matter carries a `public` line: what everybody in the world knows (occupation, where they live, who they are to the town). The referee sees every character's public line, and so does every agent for the others; the rest of the profile, with the secret and the inner life, only reaches that character's own agent. Without it, the referee in the first real run let Marta talk to "the woman who owns the harbour bar", which is Ion's.
 
 **Validated outputs:** every role answers in a fixed format, validated with pydantic. If validation fails, one retry with the error shown; if it fails again, the round continues without that agent and the failure is logged.
 
@@ -138,6 +142,8 @@ A round covers a few in-world days (a week by default); an arc chains rounds, fo
 2. **The referee resolves.** It receives every action with an id (`marta/2`), the canon up to the start of the round with who knows each fact, and the open threads. It answers with new facts (each citing the actions it comes from and who knows it since when), existing facts someone learns, conflicts decided with a reason, discarded actions with a reason, and new open threads. Its rules come from the prototype: every action is either used or discarded; merge duplicates citing all ids; a character's plans about someone else are not facts about that person; invented details enter only if they close no options; a cap on facts per round (`settings.max_facts_per_round`, 8 by default).
 3. **The harness checks it.** Days inside the round, ids that exist, nobody knowing something before it happens, every action accounted for. Problems go back to the referee once, like a malformed answer.
 4. **One transaction writes it.** Facts, knowledge, threads and the round row enter the canon together, or nothing does. A readable report (`arcs/<arc>/<round>.md`, with each character's private line) and the raw material (`.json`) are written next to it.
+
+Threads are closed as well as opened: the referee sees the open ones with their ids and closes those a round answers, saying how. It opens at most three new ones per round (`settings.max_threads_per_round`). An action is either used in a fact or discarded because it did not happen, never both.
 
 If a round fails (more than half the characters, the referee twice, or the cost cap), the arc stops there: the rounds already done stay in the canon. Each arc is committed to the universe's git.
 

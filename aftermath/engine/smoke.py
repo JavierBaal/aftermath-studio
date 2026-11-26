@@ -103,6 +103,10 @@ async def main(
                 print("Discarded:")
                 for d in res.discarded:
                     print(f"  {d.action_id}: {d.reason}")
+            if res.closed_threads:
+                print("Closed threads:")
+                for c in res.closed_threads:
+                    print(f"  {c.thread_id}: {c.how}")
             if res.open_threads:
                 print("Open threads:")
                 for t in res.open_threads:

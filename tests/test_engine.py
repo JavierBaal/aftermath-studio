@@ -205,3 +205,74 @@ async def test_engine_smoke_against_a_fake(monkeypatch, capsys, tmp_path):
     assert "=== a1-r2" in out and "language: es" in out
     assert any("Spanish (Spain)" in r["messages"][0]["content"] for r in provider.requests)
     assert (tmp_path / "salt-harbour" / "arcs" / "a1" / "a1-r2.md").exists()
+
+
+async def test_public_descriptions_reach_the_referee_and_the_other_characters(setup):
+    engine, _world, provider = setup
+    await run_round(engine, RoundSpec("a1-r1", "a1", 3, 9, ["marta", "ion"]), CostMeter(1.0))
+    marta_task = next(
+        r["messages"][1]["content"]
+        for r in provider.requests
+        if "What Marta Ibarra knows" in r["messages"][1]["content"]
+    )
+    assert "Owns and runs the harbour bar" in marta_task
+    assert "Repairs fishing nets" not in marta_task  # her own sheet is in her prefix
+    referee = provider.requests[-1]["messages"][1]["content"]
+    assert "Owns and runs the harbour bar" in referee and "Repairs fishing nets" in referee
+    assert "secret" not in referee.lower()
+
+
+def _resolution(user, **extra):
+    data = json.loads(referee_answer(user))
+    data.update(extra)
+    return reply(json.dumps(data))
+
+
+async def test_an_action_cannot_be_used_and_discarded(setup):
+    engine, _world, provider = setup
+    answers = []
+
+    def script(body):
+        system, user = body["messages"][0]["content"], body["messages"][1]["content"]
+        if not system.startswith("You are the referee"):
+            return reply(character_answer(user))
+        answers.append(1)
+        if len(answers) == 1:
+            return _resolution(
+                user, discarded=[{"action_id": "marta/1", "reason": "she already knew"}]
+            )
+        return _resolution(user)
+
+    provider.script = script
+    await run_round(engine, RoundSpec("a1-r1", "a1", 3, 9, ["marta", "ion"]), CostMeter(1.0))
+    assert (
+        "both used in a fact and discarded: marta/1"
+        in provider.requests[-1]["messages"][-1]["content"]
+    )
+
+
+async def test_threads_are_closed_and_capped(setup):
+    engine, _world, provider = setup
+    canon = engine.universe.canon
+    old = canon.open_thread("Will Ion pay?", day=2)
+    calls = []
+
+    def script(body):
+        system, user = body["messages"][0]["content"], body["messages"][1]["content"]
+        if not system.startswith("You are the referee"):
+            return reply(character_answer(user))
+        calls.append(1)
+        assert f"[{old.id}] Will Ion pay?" in user
+        if len(calls) == 1:
+            return _resolution(user, open_threads=["a", "b", "c", "d"])
+        return _resolution(
+            user, open_threads=["a"], closed_threads=[{"thread_id": old.id, "how": "He paid half."}]
+        )
+
+    provider.script = script
+    out = await run_round(engine, RoundSpec("a1-r1", "a1", 3, 9, ["marta", "ion"]), CostMeter(1.0))
+    assert "4 new threads; the limit is 3" in provider.requests[-1]["messages"][-1]["content"]
+    closed = canon.threads(status="closed")
+    assert [(t.id, t.closed_day) for t in closed] == [(old.id, 9)]
+    assert "He paid half." in closed[0].closed_in
+    assert "**Closed threads**" in out.report.read_text(encoding="utf-8")

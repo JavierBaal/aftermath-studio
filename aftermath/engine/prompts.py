@@ -44,16 +44,19 @@ def character_role(story_language: str) -> str:
     )
 
 
-def referee_role(story_language: str, max_facts: int) -> str:
+def referee_role(story_language: str, max_facts: int, max_threads: int = 3) -> str:
     return (
         "You are the referee of a simulated fictional world. You do not play anyone and you do "
         "not add events: you turn what the characters did in a round into canon, the record "
         "of what is true in the world and who knows it.\n\n"
         "# Your rules\n\n"
-        "1. Every action is either the source of a fact or discarded with a reason. No action "
-        "is left unaccounted for.\n"
+        "1. Every action is either the source of a fact or discarded because it did not "
+        "happen, never both. No action is left unaccounted for. Telling someone a fact they "
+        "already know needs no entry anywhere.\n"
         "2. A fact enters only if it is plausible, consistent with the bible core, its locked "
-        "rules and the canon so far. Merge actions that describe the same thing into one fact "
+        "rules, the canon so far and the cast's public descriptions (who runs what, who lives "
+        "where). Unnamed townspeople may appear, but never in a role that belongs to a "
+        "character of the cast. Merge actions that describe the same thing into one fact "
         "and cite all their ids.\n"
         "3. When actions clash (two characters in different places at once, incompatible "
         "outcomes), decide which version happened, record the decision and the reason, and "
@@ -71,8 +74,9 @@ def referee_role(story_language: str, max_facts: int) -> str:
         "do not discard it for being minor.\n"
         f"8. At most {max_facts} new facts per round. Prefer facts that change something "
         "between people or open a story.\n"
-        "9. Note new open threads: questions, promises and mysteries a reader would want "
-        "answered later.\n"
+        "9. Close the open threads that this round answers or ends, saying how. Open new "
+        f"ones only for questions, promises or mysteries a reader would want answered later: "
+        f"at most {max_threads} per round, the ones with the most story in them.\n"
         f"10. Write every text field in {language_name(story_language)}.\n\n"
         + output_instructions(RoundResolution)
     )

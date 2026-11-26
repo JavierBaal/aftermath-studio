@@ -57,7 +57,10 @@ class NewFact(BaseModel):
     key: str = Field(
         description="A short local key for this fact, unique in your answer: n1, n2..."
     )
-    text: str = Field(description="The fact, in one or two plain sentences, as true in the world.")
+    text: str = Field(
+        description="The fact, in one or two plain sentences, as true in the world. Do not start "
+        "with the day: it goes in the day field."
+    )
     day: int = Field(description="Day on which it happened, inside this round's days.")
     from_actions: list[str] = Field(
         min_length=1, description="Ids of the actions it comes from (several if you merged them)."
@@ -80,6 +83,11 @@ class Conflict(BaseModel):
     reason: str
 
 
+class ClosedThread(BaseModel):
+    thread_id: str = Field(description="Id of an open thread (T0003...).")
+    how: str = Field(description="What answered or ended it this round, in one sentence.")
+
+
 class Discard(BaseModel):
     action_id: str
     reason: str
@@ -97,6 +105,10 @@ class RoundResolution(BaseModel):
     )
     conflicts: list[Conflict] = Field(default_factory=list)
     discarded: list[Discard] = Field(default_factory=list)
+    closed_threads: list[ClosedThread] = Field(
+        default_factory=list,
+        description="Open threads that this round's facts answer or end.",
+    )
     open_threads: list[str] = Field(
         default_factory=list,
         description="New open questions, promises or mysteries planted this round, one sentence each.",

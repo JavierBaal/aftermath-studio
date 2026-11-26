@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - `python -m aftermath.engine.smoke` runs a real arc on the example universe.
 - Agent loop: identical repeated tool calls are answered with a pointer instead of being run again; a `validate` hook sends semantic problems back to the model once.
 
+- Character profiles carry a `public` line in their front matter, shown to the referee and to the other characters; the secret stays private.
+- The referee closes open threads (with how they ended) and opens at most three per round; an action can no longer be both used and discarded; fact texts no longer repeat their day.
+
 ### Fixed
 
 - `pip install -e .` failed because the build backend could not find the `aftermath` package.
@@ -25,3 +28,4 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Background
 
 Aftermath Studio began as a multi-agent scenario simulator for strategic foresight. That prototype lives in a separate archived repository. This repository restarts the project around serialized fiction, reusing its engine design.
+- The example universe had Ion as Marta's younger brother but older than her.

@@ -1,6 +1,7 @@
 ---
 id: marta
 name: Marta Ibarra
+public: Repairs fishing nets in her late father's shed by the harbour. Ion's older sister. Lives alone above the bakery.
 ---
 Forty-six, repairs fishing nets in a shed by the harbour, as her father did. Practical, dry humour, distrusts anything she cannot fix with her hands.
 
