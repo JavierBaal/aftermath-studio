@@ -24,8 +24,8 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - `pip install -e .` failed because the build backend could not find the `aftermath` package.
+- The example universe had Ion as Marta's younger brother but older than her.
 
 ### Background
 
 Aftermath Studio began as a multi-agent scenario simulator for strategic foresight. That prototype lives in a separate archived repository. This repository restarts the project around serialized fiction, reusing its engine design.
-- The example universe had Ion as Marta's younger brother but older than her.
