@@ -1,0 +1,33 @@
+# Provider rates, in US dollars per million tokens, at PEAK time.
+# Updated by hand. Check the provider's pricing page before trusting a cost report.
+#
+# DeepSeek: https://api-docs.deepseek.com/quick_start/pricing
+# Checked 2026-11-26.
+
+currency: USD
+
+# Off-peak price = peak price × off_peak_factor.
+off_peak_factor: 0.5
+
+# Peak windows in UTC. Weekdays: 0 = Monday … 6 = Sunday. Everything else is off-peak.
+# DeepSeek also treats Chinese public holidays as off-peak; list them under
+# off_peak_dates if you want the estimate to reflect it (the balance check will
+# show the difference either way).
+peak_windows:
+  - { days: [0, 1, 2, 3, 4], start: "01:00", end: "04:00" }
+  - { days: [0, 1, 2, 3, 4], start: "06:00", end: "10:00" }
+off_peak_dates: []
+
+models:
+  deepseek-flash:
+    cache_hit: 0.006
+    cache_miss: 0.30
+    output: 1.20
+  deepseek-v4-pro:
+    cache_hit: 0.044
+    cache_miss: 1.32
+    output: 3.96
+
+# Older names that the provider still accepts and bills at another model's price.
+aliases:
+  deepseek-v4-flash: deepseek-flash

@@ -122,7 +122,11 @@ The first three blocks form the prefix the provider caches. Changing a comma in 
 
 **Caps (US-29):** maximum turns per agent, tokens per call and cost per operation. When any cap is hit, the harness stops, saves state and tells Claude.
 
-**Cost:** every response includes cache-hit input tokens, cache-miss input tokens and output tokens (on DeepSeek, `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens` and `completion_tokens`). The harness multiplies each by the model's rate for the current time band (peak or off-peak) and stores the result in `events`. Rates live in a configuration file updated by hand. The account balance is read (`GET /user/balance` on DeepSeek) before and after every long operation to reconcile.
+**Cost:** every response includes cache-hit input tokens, cache-miss input tokens and output tokens (on DeepSeek, `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens` and `completion_tokens`). The harness multiplies each by the model's rate for the current time band (peak or off-peak) and stores the result in `events`, together with a fingerprint of the prefix, so a cache that misses when it should hit is easy to spot. Rates live in `aftermath/harness/rates.yaml`, updated by hand (or another file named in `AFTERMATH_RATES`); the band is taken from the time the request starts. The account balance is read (`GET /user/balance` on DeepSeek) before and after every long operation to reconcile.
+
+**Tool definitions are part of the prefix.** Every call of a role declares the same tools in the same order, including the last turn, where the model is told to answer (`tool_choice: none`) instead of having its tools removed.
+
+**What agent tools reveal.** `what_i_know` and `relationships` answer from the canon for the agent's character and day. `character_profile` returns the agent's own full profile, but for anyone else only their name, status and what they are to the agent, because profiles hold secrets. A character who has not arrived yet does not exist for the others. `consult_bible` reads the history and places, not the voice guide.
 
 **Concurrency:** the characters in a round run in parallel, with a configurable maximum of simultaneous calls. The referee waits for all of them.
 

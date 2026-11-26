@@ -1,0 +1,26 @@
+# Canon to load when the example universe is created.
+id: salt-harbour
+name: Salt Harbour
+story_language: en
+
+characters:
+  - { id: marta, name: Marta Ibarra, profile: characters/marta.md }
+  - { id: ion, name: Ion Ibarra, profile: characters/ion.md }
+
+relationships:
+  - { a: marta, b: ion, type: siblings, day: 0, past: "Their father drowned twenty years ago.", tension: "An unpaid debt and something Marta once said on the pier." }
+
+facts:
+  - key: cannery
+    text: "The cannery announced it will close at the end of the season."
+    day: 0
+    origin: author
+    known_by:
+      - { character: marta, since: 0, how: "read the notice on the cannery gate" }
+      - { character: ion, since: 1, how: "heard it at the bar" }
+  - key: shell
+    text: "A shell on the long pier repeated the word 'instead' in a woman's voice."
+    day: 2
+    origin: author
+    known_by:
+      - { character: ion, since: 2, how: "found the shell himself" }
