@@ -48,8 +48,11 @@ class Engine:
     character_model: str
     referee_model: str
     max_concurrency: int = 8
-    character_caps: Caps = field(default_factory=lambda: Caps(max_turns=4, max_output_tokens=2048))
-    referee_caps: Caps = field(default_factory=lambda: Caps(max_turns=2, max_output_tokens=8192))
+    # Output caps are generous on purpose: models that reason before answering count
+    # that reasoning as output, and a cut-off answer costs a whole extra turn. The cost
+    # cap is what limits spending.
+    character_caps: Caps = field(default_factory=lambda: Caps(max_turns=4, max_output_tokens=8192))
+    referee_caps: Caps = field(default_factory=lambda: Caps(max_turns=2, max_output_tokens=16384))
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
 
     @property

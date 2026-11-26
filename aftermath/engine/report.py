@@ -23,6 +23,14 @@ def arc_folder(arc: str, trial: bool) -> str:
     return f"arcs/_trials/{arc}" if trial else f"arcs/{arc}"
 
 
+def _unquote(text: str) -> str:
+    """Models often quote the words themselves; the report adds its own quotes."""
+    t = text.strip()
+    while len(t) > 1 and t[0] + t[-1] in ("«»", '""', "''", "“”", "‘’"):
+        t = t[1:-1].strip()
+    return t
+
+
 def _name(universe: Universe, cid: str) -> str:
     c = universe.canon.get_character(cid)
     return c.name if c else cid
@@ -79,7 +87,7 @@ def write_round(
         for n, a in enumerate(turn.actions, 1):
             line = f"{n}. Day {a.day}, {a.where}. {a.what}"
             if a.said_aloud:
-                line += f" — «{a.said_aloud}»"
+                line += f" — «{_unquote(a.said_aloud)}»"
             out.append(line)
         out += ["", f"> {turn.private}", ""]
     for cid, reason in failed.items():

@@ -276,3 +276,11 @@ async def test_threads_are_closed_and_capped(setup):
     assert [(t.id, t.closed_day) for t in closed] == [(old.id, 9)]
     assert "He paid half." in closed[0].closed_in
     assert "**Closed threads**" in out.report.read_text(encoding="utf-8")
+
+
+def test_report_does_not_double_quotes():
+    from aftermath.engine.report import _unquote
+
+    assert _unquote("««Ya está puesto, mujer.»»") == "Ya está puesto, mujer."
+    assert _unquote('"Nada."') == "Nada."
+    assert _unquote("Nada.") == "Nada."
