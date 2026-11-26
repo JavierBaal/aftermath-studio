@@ -58,7 +58,7 @@ universes/
 Rules:
 
 - **Markdown with YAML front matter.** Every profile and episode carries its structured data on top (id, status, version) and prose below. Claude and the author can read them without the tool.
-- **The database can be rebuilt.** `canon.jsonl` is written after every change; if `canon.db` is damaged, it is regenerated from the dump.
+- **The database can be rebuilt.** `canon.jsonl` is written after every committed change; if `canon.db` is damaged or missing, it is regenerated from the dump. Only the dump is versioned: the universe's `.gitignore` excludes `canon.db`.
 - **Git per universe.** Every approval (episode, amendment, v1.0 close) makes a commit. The version history of US-17 comes from there.
 - **No keys inside `universes/`.** A universe can be shared without risk.
 
@@ -77,6 +77,10 @@ The centre of the model is the **fact with an in-world date** and the **knowledg
 | `episodes` | id, character, facts it draws on, status, planned week, current version | The schedule (US-26) and the link to the canon |
 | `disagreements` | topic, author's position, Claude's position, resolution, date | The record of US-35 |
 | `events` | time, type, actor, data, tokens, cost | Everything that happens; used to audit, resume and compute costs |
+
+**In-world time is an integer day.** Day 0 is the universe's starting point. Each universe can have its own calendar (declared in `universe.yaml`), and the interface converts days into it for display; the canon itself never depends on a real-world calendar.
+
+**Knowledge rules.** Nobody can know a fact before the day it happens. When a character learns the same fact twice, the earliest date wins. Relationships are stored per unordered pair, with one open row at a time; a change on the same day replaces the open row instead of stacking a zero-length one.
 
 The key query, in words: give me the facts dated on or before *D* that character *C* has known since a date on or before *D*, excluding facts voided by an amendment. It underpins the `what_i_know` tool and the continuity check (US-19).
 

@@ -28,9 +28,13 @@ dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.4"]
 [project.scripts]
 aftermath = "aftermath.__main__:main"
 
+[tool.hatch.build.targets.wheel]
+packages = ["aftermath"]
+
 [tool.ruff]
 line-length = 100
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
