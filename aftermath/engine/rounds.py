@@ -33,8 +33,9 @@ from aftermath.harness import (
 )
 
 from . import report
+from .agents import knowledge, profile_text, referee_secrets, special_agents
 from .models import CharacterTurn, RoundResolution
-from .prompts import character_role, referee_role
+from .prompts import character_role, referee_role, special_role
 
 MAX_FACTS_SHOWN = 40
 MAX_CANON_FOR_REFEREE = 80
@@ -113,7 +114,7 @@ class ArcOutcome:
 def character_task(state: Universe, cid: str, spec: RoundSpec) -> str:
     canon = state.canon
     me = canon.get_character(cid)
-    facts = canon.what_knows(cid, spec.as_of)
+    facts = knowledge(state, cid, spec.as_of)
     shown = facts[-MAX_FACTS_SHOWN:]
     lines = [f"# Round {spec.id}: days {spec.start_day} to {spec.end_day}", ""]
     lines.append(f"## What {me.name} knows (as of day {spec.as_of})")
@@ -136,6 +137,9 @@ def character_task(state: Universe, cid: str, spec: RoundSpec) -> str:
     lines += [_who(state, o.id, o.name) for o in _others(canon, cid, spec)] or [
         "- Nobody else yet."
     ]
+    agent = special_agents(state).get(cid)
+    if agent and agent.directive:
+        lines += ["", "## Right now", agent.directive]
     lines += [
         "",
         "## Your task",
@@ -166,7 +170,7 @@ def validate_turn(
 ) -> Callable[[CharacterTurn], list[str]]:
     canon = state.canon
     others = {c.id for c in _others(canon, cid, spec)}
-    known = {f.id for f in canon.what_knows(cid, spec.as_of)}
+    known = {f.id for f in knowledge(state, cid, spec.as_of)}
 
     def check(turn: CharacterTurn) -> list[str]:
         problems = []
@@ -191,9 +195,11 @@ def validate_turn(
 
 def action_lines(turns: dict[str, CharacterTurn], state: Universe) -> tuple[list[str], set[str]]:
     lines, ids = [], set()
+    agents = special_agents(state)
     for cid, turn in turns.items():
         c = state.canon.get_character(cid)
-        lines += ["", f"### {c.name} ({cid})", f"Intent: {turn.intent}"]
+        hidden = " (acts in secret)" if cid in agents and agents[cid].hidden else ""
+        lines += ["", f"### {c.name} ({cid}){hidden}", f"Intent: {turn.intent}"]
         for n, a in enumerate(turn.actions, 1):
             aid = f"{cid}/{n}"
             ids.add(aid)
@@ -239,6 +245,20 @@ def referee_task(
     lines += ["", "## What the characters did"] + acts
     if absent:
         lines += ["", "## Characters who did not act this round", *(f"- {a}" for a in absent)]
+    agents = special_agents(state)
+    secret = [cid for cid in turns if cid in agents and agents[cid].hidden]
+    if secret:
+        lines += [
+            "",
+            "## Secret actions",
+            (
+                f"{', '.join(secret)} act in secret. Their actions can become facts like any "
+                "other, but the other characters perceive only the effects (a price that "
+                "changed, a message that arrived late, a fault that was fixed in time). Nobody "
+                "but the author knows who was behind it unless a fact of this round shows how "
+                "someone found out. Write the facts so the authorship stays where it belongs."
+            ),
+        ]
     lines += [
         "",
         "## Your task",
@@ -332,15 +352,20 @@ async def run_round(
     core = engine.core()
     char_role = character_role(engine.language)
 
+    agents = special_agents(state)
+
     def job(cid: str):
-        profile = state.read_document(state.canon.get_character(cid).profile).body
+        profile = profile_text(state, cid)
+        agent = agents.get(cid)
+        role = special_role(engine.language, agent.hidden) if agent else char_role
+        known = (lambda: knowledge(state, cid, spec.as_of)) if agent else None
 
         async def go() -> CharacterTurn:
             result = await run_agent(
                 client=engine.client,
                 rates=engine.rates,
-                model=engine.character_model,
-                prefix=Prefix(char_role, core, profile),
+                model=(agent.model if agent and agent.model else engine.character_model),
+                prefix=Prefix(role, core, profile),
                 task=character_task(state, cid, spec),
                 output_model=CharacterTurn,
                 tools=agent_tools(
@@ -348,7 +373,9 @@ async def run_round(
                     cid,
                     spec.as_of,
                     knowledge_in_task=True,
-                    facts_cut=len(state.canon.what_knows(cid, spec.as_of)) > MAX_FACTS_SHOWN,
+                    facts_cut=len(knowledge(state, cid, spec.as_of)) > MAX_FACTS_SHOWN,
+                    known=known,
+                    own_profile=profile if agent else None,
                 ),
                 caps=engine.character_caps,
                 meter=meter,
@@ -379,7 +406,11 @@ async def run_round(
         client=engine.client,
         rates=engine.rates,
         model=engine.referee_model,
-        prefix=Prefix(referee_role(engine.language, engine.max_facts, engine.max_threads), core),
+        prefix=Prefix(
+            referee_role(engine.language, engine.max_facts, engine.max_threads),
+            core,
+            secret=referee_secrets(state),
+        ),
         task=task,
         output_model=RoundResolution,
         caps=engine.referee_caps,

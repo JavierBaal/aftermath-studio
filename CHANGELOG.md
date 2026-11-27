@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - MCP server (`aftermath.server`, started with `python -m aftermath`): the first twelve tools for Claude. Session: `open_session`, `close_session` (summary in `sessions/`, committed) and `record_disagreement`. Universe: `create_universe`, `read_document`, `write_document`, `create_character` and `relate`. Simulation: `run_trial` and `run_arc` as background tasks, `task_status` and `round_summary`. The bible, profiles and relationships are frozen while a simulation runs. The server finds its `.env` through `AFTERMATH_ENV`, the working folder or the repository, and reads a relative universes folder next to that `.env`.
 - `run_arc` reports progress before and after each round.
+- Hidden documents and special agents (`aftermath.engine.agents`). Bible documents with `audience: arbiter_only` reach the referee's prompt and never a character's, not even through `consult_bible`. A universe can declare `special_agents` in `universe.yaml`: cast members that play from their own role document, may know everything the rest of the cast knows a few days late (`knows: everyone`, `lag_days`), may act in secret (`hidden`, so the referee keeps the authorship out of the other characters' knowledge), receive the authors' `directive` with every task and may run on their own `model`. Their role says plainly that the work is fiction, so the model plays the part as an actor does.
 
 ### Changed
 

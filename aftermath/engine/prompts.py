@@ -44,6 +44,29 @@ def character_role(story_language: str) -> str:
     )
 
 
+def special_role(story_language: str, hidden: bool) -> str:
+    """The role of a special agent (see ``aftermath.engine.agents``): a character's role
+    plus how this kind of character plays. Fiction is said plainly here, so the model
+    plays the part as an actor does; the agent's own sheet is written inside the world."""
+    extra = (
+        "\n\n# Your kind of character\n\n"
+        "Your character is not one of the ordinary people of this world: your sheet below says "
+        "what it is. This is a work of fiction and you play it from inside, as an actor plays "
+        "a part: decide as your character would, with its reasons and its limits, never as an "
+        "author arranging a story. Do not foreshadow, do not explain yourself to anyone, do "
+        "not play the villain: your character believes in what it does."
+    )
+    if hidden:
+        extra += (
+            "\n\nYou act in secret. Nobody in the world knows your hand is behind what you "
+            "do. In each action, say what you do, through what means, and what the others will "
+            "perceive of it. Nobody learns it was you unless they find out in the world."
+        )
+    base = character_role(story_language)
+    cut = base.index("# Answer format")
+    return base[:cut] + extra.strip() + "\n\n" + base[cut:]
+
+
 def referee_role(story_language: str, max_facts: int, max_threads: int = 3) -> str:
     return (
         "You are the referee of a simulated fictional world. You do not play anyone and you do "

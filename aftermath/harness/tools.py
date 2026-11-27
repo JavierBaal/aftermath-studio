@@ -52,6 +52,8 @@ def agent_tools(
     *,
     knowledge_in_task: bool = False,
     facts_cut: bool = False,
+    known: Callable[[], list[Any]] | None = None,
+    own_profile: str | None = None,
 ) -> list[Tool]:
     """The standard tool set for a character agent on ``day``. The order and wording
     are fixed, because tool definitions are part of the cached prefix.
@@ -60,14 +62,17 @@ def agent_tools(
     relationships (``knowledge_in_task``), so ``relationships`` is left out and
     ``what_i_know`` is offered only when the task's list of facts was cut
     (``facts_cut``). Agents called those tools anyway when they were listed, which
-    cost a turn for nothing."""
+    cost a turn for nothing.
+
+    ``known`` and ``own_profile`` replace the character's knowledge and sheet for
+    special agents (see ``aftermath.engine.agents``)."""
     canon = universe.canon
     me = canon.get_character(character)
     if me is None:
         raise CanonError(f"unknown character {character!r}")
 
     def what_i_know(_: dict[str, Any]) -> str:
-        facts = canon.what_knows(character, day)
+        facts = known() if known else canon.what_knows(character, day)
         if not facts:
             return "You know nothing yet beyond the bible and your own profile."
         return "\n".join(
@@ -95,6 +100,8 @@ def agent_tools(
         if other is None or other.arrival_day > day:
             return f"There is no character with id {who!r}."
         if other.id == character:
+            if own_profile is not None:
+                return own_profile.strip()
             return universe.read_document(other.profile).body.strip()
         # Other people's profiles hold their secrets and inner life: an agent only
         # sees who they are to it.
@@ -126,7 +133,11 @@ def agent_tools(
             rel = f"bible/{section}.md"
         else:
             return f"No section {section!r}. Call consult_bible with no section to list them."
-        return universe.read_document(rel).body.strip() or "(empty)"
+        doc = universe.read_document(rel)
+        if str(doc.meta.get("audience") or "all") != "all":
+            # Referee-only and special agents' documents never reach a character.
+            return f"No section {section!r}. Call consult_bible with no section to list them."
+        return doc.body.strip() or "(empty)"
 
     tools = [
         Tool(
