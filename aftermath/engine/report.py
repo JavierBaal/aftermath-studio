@@ -16,7 +16,7 @@ from aftermath.canon import Document, Universe
 from .models import CharacterTurn, RoundResolution
 
 if TYPE_CHECKING:
-    from .rounds import ArcOutcome, RoundSpec
+    from .rounds import ArcOutcome, NightOutcome, RoundSpec
 
 
 def arc_folder(arc: str, trial: bool) -> str:
@@ -45,7 +45,10 @@ def write_round(
     fact_ids: dict[str, str],
     cost: float,
     trial: bool,
+    *,
+    night: list[NightOutcome] | None = None,
 ) -> Path:
+    night = night or []
     folder = arc_folder(spec.arc, trial)
     out = [f"# {spec.id} · days {spec.start_day}–{spec.end_day}", "", resolution.summary, ""]
 
@@ -81,6 +84,33 @@ def write_round(
         out += ["", "## Discarded", ""]
         out += [f"- {d.action_id}: {d.reason}" for d in resolution.discarded]
 
+    for n in night:
+        who = _name(universe, n.agent)
+        out += ["", f"## Night of day {n.day}: {who}", "", f"*{n.turn.intent}*", ""]
+        if not n.turn.interventions:
+            out.append("No interventions beyond the routine.")
+        for i, x in enumerate(n.turn.interventions, 1):
+            out.append(f"{i}. {x.means}: {x.what} Perceived: {x.perceived} *(log: {x.logged_as})*")
+        for f in n.resolution.facts:
+            fid = n.fact_ids.get(f.key, f.key)
+            knowers = "; ".join(f"{_name(universe, w.character)} ({w.how})" for w in f.known_by)
+            out.append(f"- **{fid}** · {f.text}  \n  Known by: {knowers}.")
+        for d in n.resolution.discarded:
+            out.append(f"- Discarded {d.action_id}: {d.reason}")
+        out += ["", f"> {n.turn.private}"]
+
+    if resolution.session_candidates:
+        out += ["", "## Sessions worth playing", ""]
+        out += [
+            f"- **{_name(universe, c.character)}** ({c.character}), day {c.day}: {c.focus} "
+            f"*({c.why})*"
+            for c in resolution.session_candidates
+        ]
+
+    if resolution.system_log:
+        out += ["", "## What the systems registered", ""]
+        out += [f"- Day {r.day}, {r.system}: {r.reading}" for r in resolution.system_log]
+
     out += ["", "## What each character did", ""]
     for cid, turn in turns.items():
         out += [f"### {_name(universe, cid)}", "", f"*{turn.intent}*", ""]
@@ -89,6 +119,15 @@ def write_round(
             if a.said_aloud:
                 line += f" — «{_unquote(a.said_aloud)}»"
             out.append(line)
+        if turn.sessions:
+            out += ["", "Daily sessions:"]
+            for ds in sorted(turn.sessions, key=lambda x: x.day):
+                line = f"- Day {ds.day}: {ds.told or '(no session)'}"
+                if ds.manner:
+                    line += f" ({ds.manner})"
+                if ds.kept_back:
+                    line += f" *Kept back: {ds.kept_back}*"
+                out.append(line)
         out += ["", f"> {turn.private}", ""]
     for cid, reason in failed.items():
         out += [f"### {_name(universe, cid)}", "", f"No answer: {reason}", ""]
@@ -99,7 +138,7 @@ def write_round(
         "days": [spec.start_day, spec.end_day],
         "trial": trial,
         "characters": spec.characters,
-        "facts": list(fact_ids.values()),
+        "facts": list(fact_ids.values()) + [f for n in night for f in n.fact_ids.values()],
         "cost_usd": round(cost, 6),
     }
     path = universe.write_document(f"{folder}/{spec.id}.md", Document(meta, "\n".join(out)))
@@ -110,6 +149,16 @@ def write_round(
         "failed": failed,
         "resolution": resolution.model_dump(),
         "fact_ids": fact_ids,
+        "night": [
+            {
+                "agent": n.agent,
+                "day": n.day,
+                "turn": n.turn.model_dump(),
+                "resolution": n.resolution.model_dump(),
+                "fact_ids": n.fact_ids,
+            }
+            for n in night
+        ],
     }
     path.with_suffix(".json").write_text(
         json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n"

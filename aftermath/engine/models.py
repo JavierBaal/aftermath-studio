@@ -31,11 +31,34 @@ class Action(BaseModel):
     )
 
 
+class DailySession(BaseModel):
+    day: int = Field(description="Day of the session, inside this round's days.")
+    told: str = Field(
+        description="What the character told in that day's session, in the third person, in one "
+        "sentence. Empty if they skipped it."
+    )
+    kept_back: str = Field(
+        default="",
+        description="What they kept back that day, in one sentence, or empty. Nobody in the "
+        "world reads this.",
+    )
+    manner: str = Field(
+        default="",
+        description="How the session went, in a few words: 'corta', 'larga', 'cerró antes de "
+        "tiempo', 'se la saltó'... Empty if it was like any other day.",
+    )
+
+
 class CharacterTurn(BaseModel):
     intent: str = Field(
         description="What the character wants out of these days, in the third person. One sentence."
     )
     actions: list[Action] = Field(min_length=1, max_length=3)
+    sessions: list[DailySession] = Field(
+        default_factory=list,
+        description="Only if your task asks for daily sessions: one entry per day of the round. "
+        "Otherwise leave it empty.",
+    )
     private: str = Field(
         description="In the first person: what the character feels, hides or fears and does not "
         "show. Nobody in the world reads this."
@@ -93,6 +116,28 @@ class Discard(BaseModel):
     reason: str
 
 
+class SystemReading(BaseModel):
+    day: int = Field(description="Day it was registered, inside this round's days.")
+    system: str = Field(
+        description="Which system registered it, briefly: 'accesos', 'cámaras', 'sensor "
+        "acústico del sello', 'consumo de energía'..."
+    )
+    reading: str = Field(
+        description="What the system registered, in one plain sentence: only what that sensor "
+        "can register, never what was said or thought."
+    )
+
+
+class SessionCandidate(BaseModel):
+    character: str = Field(description="Id of the character whose session would be worth playing.")
+    day: int = Field(description="Day of that session, inside this round's days.")
+    focus: str = Field(
+        description="What is on the character's mind that night, in one or two sentences, "
+        "written for the character."
+    )
+    why: str = Field(description="Why this session has a story in it, in one sentence.")
+
+
 class RoundResolution(BaseModel):
     summary: str = Field(
         description="Three or four sentences on what happened in these days, readable by anyone."
@@ -113,6 +158,55 @@ class RoundResolution(BaseModel):
         default_factory=list,
         description="New open questions, promises or mysteries planted this round, one sentence each.",
     )
+    system_log: list[SystemReading] = Field(
+        default_factory=list,
+        description="Only if your task asks for it: what the systems registered this round.",
+    )
+    session_candidates: list[SessionCandidate] = Field(
+        default_factory=list,
+        description="Only if your task asks for it: the sessions of this round worth playing.",
+    )
+
+
+# ------------------------------------------------------------------ night turn
+
+
+class Intervention(BaseModel):
+    means: str = Field(
+        description="The system you act through, briefly: 'turnos de mantenimiento', "
+        "'ventilación del sector 3', 'boletín'..."
+    )
+    what: str = Field(
+        description="What you do, concrete and technical, in one or two sentences, third person."
+    )
+    perceived: str = Field(
+        description="What the others will perceive of it, where, and who is likely to notice; "
+        "'nadie' if nobody will."
+    )
+    logged_as: str = Field(
+        description="The true reason recorded in your technical log for it, in a few words."
+    )
+
+
+class NightTurn(BaseModel):
+    intent: str = Field(description="What you want from tonight, third person, one sentence.")
+    interventions: list[Intervention] = Field(
+        default_factory=list,
+        max_length=3,
+        description="What you do tonight through your systems. Empty if you do nothing beyond "
+        "your routine.",
+    )
+    private: str = Field(
+        description="In the first person: what you think and do not say. Nobody in the world "
+        "reads this."
+    )
+
+
+class NightResolution(BaseModel):
+    facts: list[NewFact] = Field(
+        description="The interventions that happened, and the effects someone perceived."
+    )
+    discarded: list[Discard] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------- sessions

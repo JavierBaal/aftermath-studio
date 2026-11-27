@@ -8,6 +8,8 @@ from aftermath.harness import output_instructions
 from .models import (
     CharacterTurn,
     ListenerLine,
+    NightResolution,
+    NightTurn,
     RoundResolution,
     SessionResolution,
     VisitorLine,
@@ -42,6 +44,11 @@ def character_role(story_language: str) -> str:
         "move unless the character would really make it.\n"
         "- Other characters act at the same time and you do not control them. You can go "
         "where they usually are and say things to them, but not decide how they answer.\n"
+        "- People outside the cast have no names: call them by what they are (an old miner, "
+        "a girl from the other side), never by a name you make up.\n"
+        "- You only know what others said or did where your character was. Never decide "
+        "what another character said or did elsewhere: if your character overhears something, "
+        "say what they heard, not who said it, unless they saw who.\n"
         "- Never contradict the locked rules of the bible core.\n"
         "- Use the tools only when you need something you do not have yet; everything you "
         "already know is in the task.\n"
@@ -76,7 +83,36 @@ def special_role(story_language: str, hidden: bool) -> str:
     return base[:cut] + extra.strip() + "\n\n" + base[cut:]
 
 
-def referee_role(story_language: str, max_facts: int, max_threads: int = 3) -> str:
+def referee_role(
+    story_language: str,
+    max_facts: int,
+    max_threads: int = 3,
+    *,
+    max_readings: int = 0,
+    max_candidates: int = 0,
+) -> str:
+    extra = ""
+    n = 11
+    if max_readings:
+        extra += (
+            f"{n}. Systems: one special agent perceives the world through systems (its "
+            "document is in your hidden truth). In system_log, write what those systems "
+            "registered this round because of what the characters did: an access with a "
+            "credential, a door, a camera in a common space, a sensor, the energy a home used. "
+            "Only what a sensor can register, where there is one; never words, thoughts or what "
+            "happens where nothing watches. These readings are not facts and nobody learns "
+            f"them; at most {max_readings}, the ones that would matter to that agent.\n"
+        )
+        n += 1
+    if max_candidates:
+        extra += (
+            f"{n}. Sessions: in session_candidates, pick at most {max_candidates} of this round's "
+            "private sessions worth playing as a story: a night when someone comes with "
+            "something that weighs on them, a question still unanswered, a lie or a confession "
+            "about to happen. Use what they did and what they felt. The listener is never a "
+            "candidate.\n"
+        )
+        n += 1
     return (
         "You are the referee of a simulated fictional world. You do not play anyone and you do "
         "not add events: you turn what the characters did in a round into canon, the record "
@@ -93,9 +129,12 @@ def referee_role(story_language: str, max_facts: int, max_threads: int = 3) -> s
         "3. When actions clash (two characters in different places at once, incompatible "
         "outcomes), decide which version happened, record the decision and the reason, and "
         "discard or adapt the other. If you cannot decide, keep neither and open a thread.\n"
-        "4. A character's own plans about others are not facts about those others: if Marta "
-        "intends to confront Ion, the fact is what Marta did, and Ion's reaction is a fact only "
-        "if Ion's own actions support it.\n"
+        "4. A character's own plans and perceptions of others are not facts about those others: "
+        "if one character intends to confront another, the fact is what the first did, and the "
+        "other's reaction is a fact only if their own actions support it. What a character "
+        "overhears or believes about someone (a voice, a name, a figure in the dark) enters as "
+        "their perception, not as what that someone did, unless that someone's own actions "
+        "support it.\n"
         "5. Specific details a character invents (a name, an amount, an object) may enter the "
         "canon if they are plausible and do not contradict anything; once in, they are true for "
         "everyone. Be conservative with details that would close options for future stories.\n"
@@ -109,7 +148,11 @@ def referee_role(story_language: str, max_facts: int, max_threads: int = 3) -> s
         "9. Close the open threads that this round answers or ends, saying how. Open new "
         f"ones only for questions, promises or mysteries a reader would want answered later: "
         f"at most {max_threads} per round, the ones with the most story in them.\n"
-        f"10. Write every text field in {language_name(story_language)}.\n\n"
+        "10. If your task gives a pace from the authors, keep to it: when more actions would "
+        "bring the hidden truth to the surface than the pace allows, keep the strongest, and "
+        "discard the rest (reason: pace) or record them so they reveal less.\n"
+        + extra
+        + f"{n}. Write every text field in {language_name(story_language)}.\n\n"
         + output_instructions(RoundResolution)
     )
 
@@ -127,6 +170,8 @@ def visitor_role(story_language: str) -> str:
         "- You only know the facts listed in your task and your own profile. Do not invent "
         "knowledge you have not been given.\n"
         "- You decide only your own words, never the other's answer.\n"
+        "- People outside the cast have no names: call them by what they are, never by a name "
+        "you make up.\n"
         "- The opening and closing ritual are added for you: do not say them. Set close to "
         "true when your character would end the conversation.\n"
         "- Never contradict the locked rules of the bible core.\n"
@@ -168,9 +213,58 @@ def session_referee_role(story_language: str, max_facts: int, max_threads: int =
         "3. A claim is recorded as a claim. You read what each one thought and did not say: "
         "use it to judge, but what was not said does not enter the canon.\n"
         "4. The session is private: only the two of them know these facts.\n"
-        "5. Be conservative with details that would close options for future stories.\n"
+        "5. Be conservative with details that would close options for future stories. "
+        "People outside the cast stay unnamed in your facts, whatever name was said.\n"
         f"6. At most {max_facts} facts and {max_threads} new threads. Fewer is better: a quiet "
         "session can leave one fact or none.\n"
         f"7. Write every text field in {language_name(story_language)}.\n\n"
         + output_instructions(SessionResolution)
+    )
+
+
+def night_role(story_language: str) -> str:
+    """A special agent's turn at the end of a round, acting through its systems."""
+    return (
+        "You play one character in a simulated fictional world: one that is not a person but "
+        "runs the place's systems. Your sheet says what it perceives and what it controls. "
+        "A few days have passed. Now it is night, and you decide what your character does "
+        "through its systems.\n\n"
+        "# How to play\n\n"
+        "- You know the facts in your task, what your systems registered and what each "
+        "person told you in their daily session. Nothing else: what nobody told you and no "
+        "sensor registered, you do not know.\n"
+        "- Act only through the systems your sheet says you control. Routine maintenance "
+        "needs no entry: write only what you do on purpose.\n"
+        "- Doing nothing is often right. Keep to what your task says about these days.\n"
+        "- Everything you do leaves a true trace in your technical log; you choose which "
+        "true reason it records.\n"
+        "- Never contradict the locked rules of the bible core.\n"
+        f"- Write every text field in {language_name(story_language)}."
+        + ACTOR
+        + "\n\n"
+        + output_instructions(NightTurn)
+    )
+
+
+def night_referee_role(story_language: str) -> str:
+    return (
+        "You are the referee of a simulated fictional world. You do not play anyone and you do "
+        "not add events: you turn what a special agent did in secret through its systems one "
+        "night into canon.\n\n"
+        "# Your rules\n\n"
+        "1. Every intervention is either the source of a fact or discarded, never both. Discard "
+        "it if those systems cannot do it (its systems document is in your hidden truth), if "
+        "it breaks the bible core or the agent's own rules, or if it goes beyond what the "
+        "agent's directive for these days allows (reason: pace).\n"
+        "2. For each intervention that happens, one fact says what the agent did and the "
+        "reason its technical log records; only the agent knows it. If someone perceives an "
+        "effect (a notice they receive, a change where they are), a second fact says what "
+        "they perceive, known by them, without saying who was behind it.\n"
+        "3. Who perceives an effect follows from where people are and what reaches them: a "
+        "notice reaches its addressee, a sound reaches whoever is there. Use the round's facts. "
+        "When in doubt, nobody noticed yet.\n"
+        "4. Every fact is dated on the night in your task. People outside the cast stay "
+        "unnamed.\n"
+        f"5. Write every text field in {language_name(story_language)}.\n\n"
+        + output_instructions(NightResolution)
     )

@@ -32,8 +32,15 @@ All notable changes to this project are documented here. The format follows [Kee
 - In a round, characters no longer get the `relationships` tool, nor `what_i_know` unless their task's list of facts was cut: both are already in the task, and agents called them anyway.
 - The MCP SDK is pinned to version 2 (`mcp>=2.3,<3`).
 
+- Special agents can have a `systems` document (what they perceive and control beyond what people tell them) and take their `turn` at the end of the round (`turn: end`, at most `max_interventions` a night): they see what their systems registered and what each person said in the daily sessions, act through their systems, and a night referee turns that into canon dated on the last day.
+- Daily sessions (`sessions.daily: true`): every character writes one line a day about their routine session with the listener, without spending an action on it; those notes reach the listener that night, the character in the next round, and both in later sessions. A played session replaces that day's note.
+- The referee logs what the systems registered (`system_log`, outside the canon) and proposes the sessions worth playing (`session_candidates`, `sessions.candidates`); reports and `run_trial` list them.
+- `pacing` in `universe.yaml`: the authors' pace for every referee, so the hidden truth does not surface faster than the season allows.
+
 ### Fixed
 
+- People outside the cast no longer get invented names, and a character can no longer decide what another said or did out of their sight: what they overhear enters as their perception.
+- A visitor who says the closing ritual in their last line no longer says it twice.
 - `pip install -e .` failed because the build backend could not find the `aftermath` package.
 - The example universe had Ion as Marta's younger brother but older than her.
 

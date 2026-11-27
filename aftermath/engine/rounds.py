@@ -32,10 +32,17 @@ from aftermath.harness import (
     run_batch,
 )
 
-from . import report
-from .agents import knowledge, profile_text, referee_secrets, special_agents
-from .models import CharacterTurn, RoundResolution
-from .prompts import character_role, referee_role, special_role
+from . import records, report
+from .agents import SpecialAgent, knowledge, profile_text, referee_secrets, special_agents
+from .config import SessionConfig, maybe_session_config, pacing
+from .models import CharacterTurn, NightResolution, NightTurn, RoundResolution
+from .prompts import (
+    character_role,
+    night_referee_role,
+    night_role,
+    referee_role,
+    special_role,
+)
 
 MAX_FACTS_SHOWN = 40
 MAX_CANON_FOR_REFEREE = 80
@@ -73,6 +80,10 @@ class Engine:
     def max_threads(self) -> int:
         return int((self.universe.config.get("settings") or {}).get("max_threads_per_round") or 3)
 
+    @property
+    def max_readings(self) -> int:
+        return int((self.universe.config.get("settings") or {}).get("max_readings_per_round") or 10)
+
     def core(self) -> str:
         return self.universe.read_document("bible/core.md").body
 
@@ -102,6 +113,16 @@ class RoundOutcome:
     cost_usd: float
     report: Path
     trial: bool
+    night: list[NightOutcome] = field(default_factory=list)
+
+
+@dataclass
+class NightOutcome:
+    agent: str
+    day: int
+    turn: NightTurn
+    resolution: NightResolution
+    fact_ids: dict[str, str]
 
 
 @dataclass
@@ -145,15 +166,31 @@ def character_task(state: Universe, cid: str, spec: RoundSpec) -> str:
     agent = special_agents(state).get(cid)
     if agent and agent.directive:
         lines += ["", "## Right now", agent.directive]
-    lines += [
-        "",
-        "## Your task",
-        (
-            f"Decide what {me.name} does between day {spec.start_day} and day {spec.end_day}: one to "
-            "three actions, each on a day in that range. Refer to people by the ids above and to "
-            "facts by their ids."
-        ),
-    ]
+    cfg = maybe_session_config(state)
+    daily = bool(cfg and cfg.daily and cid != cfg.listener)
+    if daily:
+        listener = canon.get_character(cfg.listener)
+        lines += ["", f"## Your daily sessions with {listener.name}"]
+        lines.append(
+            f"Every night {me.name} has the daily session with {listener.name} that everyone has. "
+            "It is routine, not an action: write one entry per day of the round in sessions "
+            "(what they told, what they kept back, how it went). An action is a session only "
+            "when something happens in it that matters, or when it is an extra one they ask for."
+        )
+        past = records.notes(
+            canon, character=cid, start=max(spec.start_day - 7, 0), end=spec.start_day - 1
+        )
+        if past:
+            lines += ["", f"What {me.name} told {listener.name} lately:"]
+            lines += [records.note_line(n, with_kept_back=True) for n in past]
+    task = (
+        f"Decide what {me.name} does between day {spec.start_day} and day {spec.end_day}: one to "
+        "three actions, each on a day in that range. Refer to people by the ids above and to "
+        "facts by their ids."
+    )
+    if daily:
+        task += f" Then write the daily sessions, one for each day from {spec.start_day} to {spec.end_day}."
+    lines += ["", "## Your task", task]
     return "\n".join(lines)
 
 
@@ -193,6 +230,14 @@ def validate_turn(
                 for who in t.to:
                     if who not in others:
                         problems.append(f"action {n}: cannot tell {who!r}, no such character")
+        days = [s.day for s in turn.sessions]
+        for d in days:
+            if not spec.start_day <= d <= spec.end_day:
+                problems.append(
+                    f"sessions: day {d} is outside days {spec.start_day}-{spec.end_day}"
+                )
+        if len(days) != len(set(days)):
+            problems.append("sessions: one entry per day")
         return problems
 
     return check
@@ -221,7 +266,13 @@ def action_lines(turns: dict[str, CharacterTurn], state: Universe) -> tuple[list
 
 
 def referee_task(
-    state: Universe, spec: RoundSpec, turns: dict[str, CharacterTurn], absent: list[str]
+    state: Universe,
+    spec: RoundSpec,
+    turns: dict[str, CharacterTurn],
+    absent: list[str],
+    *,
+    readings: int = 0,
+    candidates: int = 0,
 ) -> tuple[str, set[str]]:
     canon = state.canon
     lines = [f"# Round {spec.id}: days {spec.start_day} to {spec.end_day}", "", "## Characters"]
@@ -250,6 +301,16 @@ def referee_task(
     lines += ["", "## What the characters did"] + acts
     if absent:
         lines += ["", "## Characters who did not act this round", *(f"- {a}" for a in absent)]
+    if candidates:
+        lines += ["", "## What they felt and did not show (for you only: never a fact)"]
+        lines += [
+            f"- {state.canon.get_character(cid).name} ({cid}): {t.private}"
+            for cid, t in turns.items()
+            if t.private
+        ]
+    pace = pacing(state)
+    if pace:
+        lines += ["", "## Pace (from the authors)", pace]
     agents = special_agents(state)
     secret = [cid for cid in turns if cid in agents and agents[cid].hidden]
     if secret:
@@ -264,20 +325,29 @@ def referee_task(
                 "someone found out. Write the facts so the authorship stays where it belongs."
             ),
         ]
-    lines += [
-        "",
-        "## Your task",
-        (
-            f"Turn these actions into canon following your rules. Every day you give must be "
-            f"between {spec.start_day} and {spec.end_day}. Use the action ids and character ids "
-            "exactly as written."
-        ),
-    ]
+    task = (
+        f"Turn these actions into canon following your rules. Every day you give must be "
+        f"between {spec.start_day} and {spec.end_day}. Use the action ids and character ids "
+        "exactly as written."
+    )
+    if readings:
+        task += f" Fill system_log (at most {readings} readings)."
+    if candidates:
+        task += f" Fill session_candidates (at most {candidates})."
+    lines += ["", "## Your task", task]
     return "\n".join(lines), ids
 
 
 def validate_resolution(
-    state: Universe, spec: RoundSpec, action_ids: set[str], max_facts: int, max_threads: int = 3
+    state: Universe,
+    spec: RoundSpec,
+    action_ids: set[str],
+    max_facts: int,
+    max_threads: int = 3,
+    *,
+    max_readings: int = 0,
+    max_candidates: int = 0,
+    listener: str = "",
 ) -> Callable[[RoundResolution], list[str]]:
     canon = state.canon
     present = {c.id: c for c in canon.characters() if c.arrival_day <= spec.end_day}
@@ -332,9 +402,219 @@ def validate_resolution(
                 p.append(f"closed_threads: {ct.thread_id!r} is not an open thread")
         if len(r.open_threads) > max_threads:
             p.append(f"{len(r.open_threads)} new threads; the limit is {max_threads}")
+        if len(r.system_log) > max_readings:
+            p.append(f"{len(r.system_log)} system readings; the limit is {max_readings}")
+        for x in r.system_log:
+            if not spec.start_day <= x.day <= spec.end_day:
+                p.append(f"system_log: day {x.day} is outside the round")
+        if len(r.session_candidates) > max_candidates:
+            p.append(
+                f"{len(r.session_candidates)} session candidates; the limit is {max_candidates}"
+            )
+        for c in r.session_candidates:
+            if c.character not in present or c.character == listener:
+                p.append(f"session_candidates: {c.character!r} cannot be a candidate")
+            if not spec.start_day <= c.day <= spec.end_day:
+                p.append(f"session_candidates: day {c.day} is outside the round")
         return p
 
     return check
+
+
+# ----------------------------------------------------------------- night turn
+
+
+def night_task(
+    state: Universe,
+    agent: SpecialAgent,
+    spec: RoundSpec,
+    readings: list,
+    cfg: SessionConfig | None,
+) -> str:
+    canon = state.canon
+    me = canon.get_character(agent.id)
+    night = spec.end_day
+    facts = knowledge(state, agent.id, night)
+    shown = facts[-MAX_FACTS_SHOWN:]
+    lines = [f"# Night of day {night}: {me.name}, after days {spec.start_day} to {night}", ""]
+    lines.append(f"## What {me.name} knows (as of day {night})")
+    lines += [f"- [{f.id}] day {f.day}: {f.text}" for f in shown] or ["- Nothing yet."]
+    lines += ["", "## What your systems registered these days"]
+    lines += [f"- day {r.day}, {r.system}: {r.reading}" for r in readings] or [
+        "- Nothing out of the ordinary."
+    ]
+    if cfg and cfg.listener == agent.id:
+        notes = records.notes(canon, start=spec.start_day, end=night)
+        if notes:
+            lines += ["", "## What each person told you in their sessions"]
+            by: dict[str, list] = {}
+            for n in notes:
+                by.setdefault(n.character, []).append(n)
+            for cid, ns in by.items():
+                c = canon.get_character(cid)
+                lines.append(f"### {c.name if c else cid} ({cid})")
+                lines += [records.note_line(n, with_kept_back=False) for n in ns]
+    lines += ["", "## People in this world"]
+    lines += [_who(state, o.id, o.name) for o in _others(canon, agent.id, spec)]
+    if agent.directive:
+        lines += ["", "## Right now", agent.directive]
+    lines += [
+        "",
+        "## Your task",
+        (
+            f"Tonight, the night of day {night}, decide what {me.name} does through its systems: "
+            f"at most {agent.max_interventions} intervention(s), or none."
+        ),
+    ]
+    return "\n".join(lines)
+
+
+def night_referee_task(
+    state: Universe,
+    agent: SpecialAgent,
+    spec: RoundSpec,
+    turn: NightTurn,
+    round_facts: list[str],
+) -> tuple[str, set[str]]:
+    canon = state.canon
+    me = canon.get_character(agent.id)
+    night = spec.end_day
+    lines = [f"# Night of day {night}: what {me.name} ({agent.id}) did in secret", ""]
+    lines.append("## Characters")
+    for c in canon.characters():
+        if c.arrival_day <= night and c.status != "retired":
+            lines.append(_who(state, c.id, c.name))
+    lines += ["", f"## What happened in days {spec.start_day} to {night}"]
+    lines += round_facts or ["- Nothing on record."]
+    if agent.directive:
+        lines += ["", f"## The directive {me.name} has for these days", agent.directive]
+    pace = pacing(state)
+    if pace:
+        lines += ["", "## Pace (from the authors)", pace]
+    lines += ["", "## The interventions"]
+    ids = set()
+    for n, i in enumerate(turn.interventions, 1):
+        iid = f"{agent.id}/i{n}"
+        ids.add(iid)
+        lines.append(
+            f"- [{iid}] through {i.means}: {i.what} Perceived: {i.perceived} "
+            f"Logged as: {i.logged_as}"
+        )
+    lines += [
+        "",
+        "## Your task",
+        (
+            f"Turn these interventions into canon following your rules. Every fact is dated day "
+            f"{night}. Use the intervention ids and character ids exactly as written."
+        ),
+    ]
+    return "\n".join(lines), ids
+
+
+def validate_night(
+    state: Universe, agent: SpecialAgent, spec: RoundSpec, ids: set[str]
+) -> Callable[[NightResolution], list[str]]:
+    present = {c.id for c in state.canon.characters() if c.arrival_day <= spec.end_day}
+
+    def check(r: NightResolution) -> list[str]:
+        p = []
+        cited = set()
+        keys = [f.key for f in r.facts]
+        if len(keys) != len(set(keys)):
+            p.append("fact keys must be unique")
+        for f in r.facts:
+            if f.day != spec.end_day:
+                p.append(f"fact {f.key}: every fact is dated day {spec.end_day}")
+            for a in f.from_actions:
+                if a not in ids:
+                    p.append(f"fact {f.key}: unknown intervention {a!r}")
+            cited.update(f.from_actions)
+            for w in f.known_by:
+                if w.character not in present:
+                    p.append(f"fact {f.key}: unknown character {w.character!r}")
+                if w.since_day != spec.end_day:
+                    p.append(f"fact {f.key}: known from day {spec.end_day}")
+        discarded = {d.action_id for d in r.discarded}
+        if cited & discarded:
+            p.append("an intervention cannot be both used and discarded")
+        missing = ids - cited - discarded
+        if missing:
+            p.append(f"interventions neither used nor discarded: {', '.join(sorted(missing))}")
+        if len(r.facts) > 2 * len(ids):
+            p.append("at most two facts per intervention")
+        return p
+
+    return check
+
+
+async def run_night(
+    engine: Engine,
+    agent: SpecialAgent,
+    spec: RoundSpec,
+    meter: CostMeter,
+    state: Universe,
+    readings: list,
+    round_facts: list[str],
+) -> NightOutcome:
+    log = engine.universe.canon
+    core = engine.core()
+    cfg = maybe_session_config(state)
+    operation = f"{spec.id}-night"
+
+    def check_turn(t: NightTurn) -> list[str]:
+        if len(t.interventions) > agent.max_interventions:
+            limit = agent.max_interventions
+            return [f"{len(t.interventions)} interventions; tonight the limit is {limit}"]
+        return []
+
+    result = await run_agent(
+        client=engine.client,
+        rates=engine.rates,
+        model=agent.model or engine.character_model,
+        prefix=Prefix(night_role(engine.language), core, profile_text(state, agent.id)),
+        task=night_task(state, agent, spec, readings, cfg),
+        output_model=NightTurn,
+        caps=engine.character_caps,
+        meter=meter,
+        canon=log,
+        actor=agent.id,
+        operation=operation,
+        validate=check_turn,
+        clock=engine.clock,
+    )
+    turn = result.output
+    if not turn.interventions:
+        return NightOutcome(agent.id, spec.end_day, turn, NightResolution(facts=[]), {})
+
+    task, ids = night_referee_task(state, agent, spec, turn, round_facts)
+    ref = await run_agent(
+        client=engine.client,
+        rates=engine.rates,
+        model=engine.referee_model,
+        prefix=Prefix(night_referee_role(engine.language), core, secret=referee_secrets(state)),
+        task=task,
+        output_model=NightResolution,
+        caps=engine.referee_caps,
+        meter=meter,
+        canon=log,
+        actor="referee",
+        operation=operation,
+        validate=validate_night(state, agent, spec, ids),
+        clock=engine.clock,
+    )
+    resolution = ref.output
+    canon = state.canon
+    fact_ids: dict[str, str] = {}
+    with canon.transaction():
+        for nf in resolution.facts:
+            fact = canon.add_fact(nf.text, nf.day, "simulation", source=operation)
+            fact_ids[nf.key] = fact.id
+            knowers = {w.character: w for w in nf.known_by}
+            for w in knowers.values():
+                canon.grant_knowledge(w.character, fact.id, w.since_day, w.how)
+            if agent.id not in knowers:
+                canon.grant_knowledge(agent.id, fact.id, nf.day, "lo hizo")
+    return NightOutcome(agent.id, spec.end_day, turn, resolution, fact_ids)
 
 
 # ----------------------------------------------------------------------- round
@@ -358,6 +638,12 @@ async def run_round(
     char_role = character_role(engine.language)
 
     agents = special_agents(state)
+    cfg = maybe_session_config(state)
+    sys_agent = next((a for a in agents.values() if a.systems), None)
+    max_readings = engine.max_readings if sys_agent else 0
+    max_candidates = cfg.candidates if cfg else 0
+    nights = [a for a in agents.values() if a.acts_at_night and a.id in spec.characters]
+    by_day = [cid for cid in spec.characters if cid not in {a.id for a in nights}]
 
     def job(cid: str):
         profile = profile_text(state, cid)
@@ -398,21 +684,29 @@ async def run_round(
         "round_start", "engine", {"round": spec.id, "trial": trial, "characters": spec.characters}
     )
     batch = await run_batch(
-        {cid: job(cid) for cid in spec.characters},
+        {cid: job(cid) for cid in by_day},
         max_concurrency=engine.max_concurrency,
         canon=log,
         operation=spec.id,
     )
-    turns = {cid: batch.results[cid] for cid in spec.characters if cid in batch.results}
+    turns = {cid: batch.results[cid] for cid in by_day if cid in batch.results}
     absent = [f"{cid}: no answer ({reason[:120]})" for cid, reason in batch.failed.items()]
 
-    task, action_ids = referee_task(state, spec, turns, absent)
+    task, action_ids = referee_task(
+        state, spec, turns, absent, readings=max_readings, candidates=max_candidates
+    )
     ref = await run_agent(
         client=engine.client,
         rates=engine.rates,
         model=engine.referee_model,
         prefix=Prefix(
-            referee_role(engine.language, engine.max_facts, engine.max_threads),
+            referee_role(
+                engine.language,
+                engine.max_facts,
+                engine.max_threads,
+                max_readings=max_readings,
+                max_candidates=max_candidates,
+            ),
             core,
             secret=referee_secrets(state),
         ),
@@ -423,7 +717,16 @@ async def run_round(
         canon=log,
         actor="referee",
         operation=spec.id,
-        validate=validate_resolution(state, spec, action_ids, engine.max_facts, engine.max_threads),
+        validate=validate_resolution(
+            state,
+            spec,
+            action_ids,
+            engine.max_facts,
+            engine.max_threads,
+            max_readings=max_readings,
+            max_candidates=max_candidates,
+            listener=cfg.listener if cfg else "",
+        ),
         clock=engine.clock,
     )
     resolution = ref.output
@@ -446,10 +749,41 @@ async def run_round(
         if canon.get_arc(spec.arc) is None:
             canon.create_arc(spec.arc, spec.start_day, spec.end_day)
         canon.record_round(spec.id, spec.arc, spec.start_day, spec.end_day, spec.characters, "done")
+        if cfg and cfg.daily:
+            for cid, turn in turns.items():
+                records.log_notes(canon, cid, turn.sessions, spec.id)
+        if sys_agent:
+            records.log_readings(canon, sys_agent.id, resolution.system_log, spec.id)
+
+    round_facts = [
+        f"- [{fact_ids[nf.key]}] day {nf.day}: {nf.text} Known by: "
+        + ", ".join(w.character for w in nf.known_by)
+        for nf in resolution.facts
+    ]
+    night_outcomes = []
+    for agent in nights:
+        try:
+            night_outcomes.append(
+                await run_night(
+                    engine, agent, spec, meter, state, resolution.system_log, round_facts
+                )
+            )
+        except AgentFailed as ex:
+            # The round is already in the canon: a failed night is reported, not fatal.
+            batch.failed[agent.id] = f"night turn: {ex}"
+            log.log_event("night_failed", "engine", {"round": spec.id, "reason": str(ex)[:500]})
 
     cost = meter.spent - spent_before
     path = report.write_round(
-        engine.universe, spec, turns, batch.failed, resolution, fact_ids, cost, trial
+        engine.universe,
+        spec,
+        turns,
+        batch.failed,
+        resolution,
+        fact_ids,
+        cost,
+        trial,
+        night=night_outcomes,
     )
     log.log_event(
         "round_done",
@@ -457,13 +791,23 @@ async def run_round(
         {
             "round": spec.id,
             "trial": trial,
-            "facts": list(fact_ids.values()),
+            "facts": list(fact_ids.values())
+            + [f for n in night_outcomes for f in n.fact_ids.values()],
             "failed": list(batch.failed),
             "cost_usd": round(cost, 6),
         },
     )
     return RoundOutcome(
-        spec, turns, dict(batch.failed), resolution, fact_ids, thread_ids, cost, path, trial
+        spec,
+        turns,
+        dict(batch.failed),
+        resolution,
+        fact_ids,
+        thread_ids,
+        cost,
+        path,
+        trial,
+        night_outcomes,
     )
 
 

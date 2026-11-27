@@ -520,6 +520,18 @@ class Studio:
                     + (f", no answer from {', '.join(r.failed)}" if r.failed else "")
                     + f"): {r.resolution.summary}"
                 )
+                for n in r.night:
+                    done = len(n.resolution.facts)
+                    lines.append(
+                        f"  Night of day {n.day}, {n.agent}: "
+                        + (
+                            f"{len(n.turn.interventions)} intervention(s), {done} fact(s)."
+                            if n.turn.interventions
+                            else "nothing beyond the routine."
+                        )
+                    )
+                for c in r.resolution.session_candidates:
+                    lines.append(f"  Session worth playing: {c.character}, day {c.day}: {c.focus}")
             lines.append(
                 f"Reports in {arc_folder(arc_id, trial)}/; read each one with round_summary."
             )

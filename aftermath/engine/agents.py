@@ -11,7 +11,14 @@ differently, such as an AI that hears everybody's confessions. A special agent:
   who was behind them unless they find out in the world;
 - receives a ``directive`` with every task: the authors' reins for the current arc,
   written inside the world (the agent never learns it is being steered);
-- may run on its own ``model``.
+- may run on its own ``model``;
+- may have a ``systems`` document: what it perceives and controls of the world beyond
+  what people tell it. Its agent reads it after its role, and so does the referee, who
+  then writes each round what those systems registered;
+- may take its ``turn`` at the end of the round (``turn: end``) instead of with the
+  others: it sees what its systems registered and what everybody said in the daily
+  sessions, and acts that night through its systems, at most ``max_interventions``
+  times.
 
 ::
 
@@ -22,6 +29,9 @@ differently, such as an AI that hears everybody's confessions. A special agent:
         lag_days: 1
         hidden: true
         directive: "This cycle the colony is calm. One small intervention at most."
+        systems: bible/systems.md
+        turn: end
+        max_interventions: 1
 
 Documents whose front matter says ``audience: arbiter_only`` are for the referee: they
 reach the referee's prompt and never a character's. A special agent's role document
@@ -46,6 +56,13 @@ class SpecialAgent:
     hidden: bool = False
     directive: str = ""
     model: str = ""
+    systems: str = ""
+    turn: str = "round"
+    max_interventions: int = 1
+
+    @property
+    def acts_at_night(self) -> bool:
+        return self.turn == "end"
 
 
 def special_agents(universe: Universe) -> dict[str, SpecialAgent]:
@@ -56,6 +73,9 @@ def special_agents(universe: Universe) -> dict[str, SpecialAgent]:
         knows = str(spec.get("knows") or "own").strip()
         if knows not in ("own", "everyone"):
             raise CanonError(f"special agent {cid}: knows must be 'own' or 'everyone'")
+        turn = str(spec.get("turn") or "round").strip()
+        if turn not in ("round", "end"):
+            raise CanonError(f"special agent {cid}: turn must be 'round' or 'end'")
         out[cid] = SpecialAgent(
             id=cid,
             profile=str(spec.get("profile") or "").strip(),
@@ -64,6 +84,9 @@ def special_agents(universe: Universe) -> dict[str, SpecialAgent]:
             hidden=bool(spec.get("hidden", False)),
             directive=str(spec.get("directive") or "").strip(),
             model=str(spec.get("model") or "").strip(),
+            systems=str(spec.get("systems") or "").strip(),
+            turn=turn,
+            max_interventions=max(int(spec.get("max_interventions", 1) or 0), 0),
         )
     return out
 
@@ -95,7 +118,10 @@ def profile_text(state: Universe, cid: str) -> str:
     the character's own profile."""
     agent = special_agents(state).get(cid)
     if agent and agent.profile:
-        return state.read_document(agent.profile).body
+        body = state.read_document(agent.profile).body.strip()
+        if agent.systems:
+            body += "\n\n" + state.read_document(agent.systems).body.strip()
+        return body + "\n"
     return state.read_document(state.canon.get_character(cid).profile).body
 
 
@@ -112,4 +138,15 @@ def referee_secrets(state: Universe) -> str:
             body = state.read_document(agent.profile).body.strip()
             if body:
                 parts.append(f"## Role of the special agent {agent.id} ({agent.profile})\n\n{body}")
+        if agent.systems:
+            body = state.read_document(agent.systems).body.strip()
+            if body:
+                parts.append(
+                    f"## Systems of the special agent {agent.id} ({agent.systems})\n\n{body}"
+                )
     return "\n\n".join(parts)
+
+
+def systems_agent(state: Universe) -> SpecialAgent | None:
+    """The special agent whose systems the referee logs, if any (the first one)."""
+    return next((a for a in special_agents(state).values() if a.systems), None)

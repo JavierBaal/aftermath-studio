@@ -28,23 +28,15 @@ from pathlib import Path
 from aftermath.canon import CanonError, Document, Universe
 from aftermath.harness import Caps, CostMeter, Prefix, run_agent
 
+from . import records
 from .agents import knowledge, profile_text, referee_secrets, special_agents
+from .config import pacing, session_config
 from .models import ListenerLine, SessionResolution, VisitorLine
 from .prompts import listener_role, session_referee_role, visitor_role
 from .rounds import MAX_FACTS_SHOWN, Engine
 
 LINE_CAPS = Caps(max_turns=2, max_output_tokens=8192)
 REFEREE_CAPS = Caps(max_turns=3, max_output_tokens=16384, max_retries=2)
-
-
-@dataclass(frozen=True)
-class SessionConfig:
-    listener: str
-    opening: tuple[str, str] | None = None
-    closing: tuple[str, str] | None = None
-    max_exchanges: int = 8
-    max_facts: int = 3
-    max_threads: int = 1
 
 
 @dataclass
@@ -68,32 +60,6 @@ class SessionOutcome:
     transcript: Path
     trial: bool
     closed_by_visitor: bool = field(default=True)
-
-
-def session_config(universe: Universe) -> SessionConfig:
-    raw = universe.config.get("sessions") or {}
-    listener = str(raw.get("listener") or "").strip()
-    if not listener:
-        raise CanonError("this universe has no sessions: set sessions.listener in universe.yaml")
-    if listener not in special_agents(universe):
-        raise CanonError(f"the session listener {listener!r} must be a special agent")
-
-    def pair(key: str) -> tuple[str, str] | None:
-        value = raw.get(key)
-        if not value:
-            return None
-        if not isinstance(value, list) or len(value) != 2:
-            raise CanonError(f"sessions.{key} is two lines: the visitor's and the listener's")
-        return str(value[0]), str(value[1])
-
-    return SessionConfig(
-        listener=listener,
-        opening=pair("opening"),
-        closing=pair("closing"),
-        max_exchanges=max(int(raw.get("max_exchanges") or 8), 1),
-        max_facts=max(int(raw.get("max_facts") or 3), 1),
-        max_threads=max(int(raw.get("max_threads", 1) or 0), 0),
-    )
 
 
 # ----------------------------------------------------------------------- tasks
@@ -144,6 +110,10 @@ def visitor_task(
         )
     if not rels:
         out.append("- None on record.")
+    past = records.notes(canon, character=visitor, start=max(day - 7, 0), end=day - 1)
+    if past:
+        out += ["", f"## What you told {other.name} lately"]
+        out += [records.note_line(n, with_kept_back=True) for n in past]
     if focus:
         out += ["", "## On your mind today", focus]
     out += ["", "## The session so far", *_transcript(state, lines), "", "## Your task"]
@@ -166,6 +136,10 @@ def listener_task(state: Universe, visitor: str, listener: str, day: int, lines:
         f"To you: {_relationship(state, listener, visitor, day)}.",
     ]
     out += ["", f"## What {me.name} knows (as of day {day})", *_facts(state, listener, day)]
+    past = records.notes(canon, character=visitor, start=max(day - 7, 0), end=day - 1)
+    if past:
+        out += ["", f"## What {other.name} told you in recent sessions"]
+        out += [records.note_line(n, with_kept_back=False) for n in past]
     if agent.directive:
         out += ["", "## Right now", agent.directive]
     out += ["", "## The session so far", *_transcript(state, lines), "", "## Your task"]
@@ -188,6 +162,9 @@ def referee_session_task(
     ]
     if thoughts:
         out += ["", "## What they thought and did not say (for you only)", *thoughts]
+    pace = pacing(state)
+    if pace:
+        out += ["", "## Pace (from the authors)", pace]
     out += [
         "",
         "## Your task",
@@ -252,7 +229,11 @@ async def run_session(
             operation=operation,
             clock=engine.clock,
         )
-        lines.append(Line(visitor, said.output.says.strip(), said.output.private.strip()))
+        says = said.output.says.strip()
+        if cfg.closing and (said.output.close or n == cfg.max_exchanges):
+            says = _without_ritual(says, cfg.closing[0])
+        if says:
+            lines.append(Line(visitor, says, said.output.private.strip()))
         if said.output.close or n == cfg.max_exchanges:
             closed = said.output.close
             break
@@ -320,6 +301,11 @@ async def run_session(
                 canon.grant_knowledge(listener, fact.id, day, f.how_listener)
             for t in resolution.open_threads:
                 thread_ids.append(canon.open_thread(t, day, opened_in=operation).id)
+            # The played session replaces that day's routine note, so the listener
+            # remembers it in the next sessions and rounds.
+            records.log_note(
+                canon, records.Note(visitor, day, resolution.summary, source=operation)
+            )
 
     cost = meter.spent - spent_before
     path = write_transcript(state, visitor, listener, day, lines, resolution, fact_ids, cost, trial)
@@ -338,6 +324,26 @@ async def run_session(
     return SessionOutcome(
         visitor, listener, day, lines, resolution, fact_ids, thread_ids, cost, path, trial, closed
     )
+
+
+def _norm(text: str) -> str:
+    return "".join(ch for ch in text.lower() if ch.isalnum())
+
+
+def _without_ritual(says: str, ritual: str) -> str:
+    """The visitor's last words without the closing ritual, which is added after them:
+    a visitor who says it anyway would say it twice."""
+    target = _norm(ritual)
+    if not target:
+        return says
+    parts = says.split()
+    size = len(ritual.split())
+    for cut in range(len(parts)):
+        tail = parts[cut:]
+        # The ritual, perhaps followed by a word or two ("Cierra registro, Alma.").
+        if len(tail) <= size + 2 and _norm(" ".join(tail[:size])) == target:
+            return " ".join(parts[:cut]).rstrip(" ,;:—-")
+    return says
 
 
 def session_folder(trial: bool) -> str:
