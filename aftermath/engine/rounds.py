@@ -273,6 +273,7 @@ def referee_task(
     *,
     readings: int = 0,
     candidates: int = 0,
+    armed: list[records.Armed] | None = None,
 ) -> tuple[str, set[str]]:
     canon = state.canon
     lines = [f"# Round {spec.id}: days {spec.start_day} to {spec.end_day}", "", "## Characters"]
@@ -325,6 +326,23 @@ def referee_task(
                 "someone found out. Write the facts so the authorship stays where it belongs."
             ),
         ]
+    if armed:
+        lines += ["", "## Set up in secret beforehand"]
+        lines.append(
+            "Each of these happens only if its moment or its condition comes about in these "
+            "days, given what the characters did. If it does, write it as a fact known by the "
+            "one who set it up; whoever perceives its effect learns what they perceive, never "
+            "who was behind it. If its moment does not come, discard it (reason: not "
+            "triggered)."
+        )
+        for n, a in enumerate(armed, 1):
+            aid = f"{a.agent}/s{n}"
+            ids.add(aid)
+            i = a.intervention
+            lines.append(
+                f"- [{aid}] by {a.agent}, days {a.first_day}-{a.last_day}, when: {i.when}. "
+                f"Through {i.means}: {i.what} Perceived: {i.perceived} Logged as: {i.logged_as}"
+            )
     task = (
         f"Turn these actions into canon following your rules. Every day you give must be "
         f"between {spec.start_day} and {spec.end_day}. Use the action ids and character ids "
@@ -463,7 +481,9 @@ def night_task(
         "## Your task",
         (
             f"Tonight, the night of day {night}, decide what {me.name} does through its systems: "
-            f"at most {agent.max_interventions} intervention(s), or none."
+            f"at most {agent.max_interventions} intervention(s), or none. Each one happens "
+            f"tonight, or you set it up for the coming days (days {night + 1} to {night + 7}) "
+            "with when: a moment or a condition your systems would detect."
         ),
     ]
     return "\n".join(lines)
@@ -494,6 +514,8 @@ def night_referee_task(
     lines += ["", "## The interventions"]
     ids = set()
     for n, i in enumerate(turn.interventions, 1):
+        if i.when.strip():
+            continue
         iid = f"{agent.id}/i{n}"
         ids.add(iid)
         lines.append(
@@ -583,7 +605,16 @@ async def run_night(
         clock=engine.clock,
     )
     turn = result.output
-    if not turn.interventions:
+    canon = state.canon
+    armed = [
+        records.Armed(f"{spec.id}/{agent.id}/s{n}", agent.id, spec.end_day + 1, spec.end_day + 7, i)
+        for n, i in enumerate(turn.interventions, 1)
+        if i.when.strip()
+    ]
+    with canon.transaction():
+        for a in armed:
+            records.log_armed(canon, a)
+    if len(armed) == len(turn.interventions):
         return NightOutcome(agent.id, spec.end_day, turn, NightResolution(facts=[]), {})
 
     task, ids = night_referee_task(state, agent, spec, turn, round_facts)
@@ -603,7 +634,6 @@ async def run_night(
         clock=engine.clock,
     )
     resolution = ref.output
-    canon = state.canon
     fact_ids: dict[str, str] = {}
     with canon.transaction():
         for nf in resolution.facts:
@@ -692,8 +722,15 @@ async def run_round(
     turns = {cid: batch.results[cid] for cid in by_day if cid in batch.results}
     absent = [f"{cid}: no answer ({reason[:120]})" for cid, reason in batch.failed.items()]
 
+    armed = records.pending_armed(state.canon, spec.start_day, spec.end_day) if agents else []
     task, action_ids = referee_task(
-        state, spec, turns, absent, readings=max_readings, candidates=max_candidates
+        state,
+        spec,
+        turns,
+        absent,
+        readings=max_readings,
+        candidates=max_candidates,
+        armed=armed,
     )
     ref = await run_agent(
         client=engine.client,
@@ -740,6 +777,13 @@ async def run_round(
             fact_ids[nf.key] = fact.id
             for w in nf.known_by:
                 canon.grant_knowledge(w.character, fact.id, w.since_day, w.how)
+            # Whoever set up an intervention knows what it did.
+            knowers = {w.character for w in nf.known_by}
+            for a in nf.from_actions:
+                setter = a.split("/", 1)[0]
+                if "/s" in a and setter in agents and setter not in knowers:
+                    canon.grant_knowledge(setter, fact.id, nf.day, "lo preparó")
+                    knowers.add(setter)
         for le in resolution.learned:
             canon.grant_knowledge(le.character, le.fact_id, le.since_day, le.how)
         for ct in resolution.closed_threads:
@@ -754,6 +798,7 @@ async def run_round(
                 records.log_notes(canon, cid, turn.sessions, spec.id)
         if sys_agent:
             records.log_readings(canon, sys_agent.id, resolution.system_log, spec.id)
+        records.spend_armed(canon, armed, spec.id)
 
     round_facts = [
         f"- [{fact_ids[nf.key]}] day {nf.day}: {nf.text} Known by: "

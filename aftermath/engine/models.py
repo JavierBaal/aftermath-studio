@@ -186,6 +186,12 @@ class Intervention(BaseModel):
     logged_as: str = Field(
         description="The true reason recorded in your technical log for it, in a few words."
     )
+    when: str = Field(
+        default="",
+        description="Empty if you do it tonight. Otherwise, when it happens in the coming days: "
+        "a day and time, or a condition your systems would detect ('the next time someone "
+        "opens the passage to the seal at night'). It happens only if that comes about.",
+    )
 
 
 class NightTurn(BaseModel):

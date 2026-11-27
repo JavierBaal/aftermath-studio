@@ -90,7 +90,10 @@ def write_round(
         if not n.turn.interventions:
             out.append("No interventions beyond the routine.")
         for i, x in enumerate(n.turn.interventions, 1):
-            out.append(f"{i}. {x.means}: {x.what} Perceived: {x.perceived} *(log: {x.logged_as})*")
+            when = f" **Set up for:** {x.when}." if x.when.strip() else ""
+            out.append(
+                f"{i}. {x.means}: {x.what} Perceived: {x.perceived} *(log: {x.logged_as})*{when}"
+            )
         for f in n.resolution.facts:
             fid = n.fact_ids.get(f.key, f.key)
             knowers = "; ".join(f"{_name(universe, w.character)} ({w.how})" for w in f.known_by)

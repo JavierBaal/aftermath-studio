@@ -37,8 +37,11 @@ All notable changes to this project are documented here. The format follows [Kee
 - The referee logs what the systems registered (`system_log`, outside the canon) and proposes the sessions worth playing (`session_candidates`, `sessions.candidates`); reports and `run_trial` list them.
 - `pacing` in `universe.yaml`: the authors' pace for every referee, so the hidden truth does not surface faster than the season allows.
 
+- A night intervention can be set up for the coming days with `when`, a moment or a condition its systems would detect; the next round's referee plays it if that comes about, and then it is spent.
+
 ### Fixed
 
+- The pace no longer makes the referee discard everyday life, romance or the cast's conflicts: it limits only what brings the hidden truth closer.
 - People outside the cast no longer get invented names, and a character can no longer decide what another said or did out of their sight: what they overhear enters as their perception.
 - A visitor who says the closing ritual in their last line no longer says it twice.
 - `pip install -e .` failed because the build backend could not find the `aftermath` package.

@@ -24,6 +24,7 @@ class Night:
 
     def __init__(self):
         self.interventions = 1
+        self.when = ""
         self.calls: list[str] = []
 
     def __call__(self, body):
@@ -64,6 +65,16 @@ class Night:
             data["session_candidates"] = [
                 {"character": "ion", "day": start + 2, "focus": "The shell.", "why": "He lied."}
             ]
+            if "[marta/s1]" in user:
+                data["facts"].append(
+                    {
+                        "key": "armed",
+                        "text": "The bell rings once as Ion passes the quay.",
+                        "day": start,
+                        "from_actions": ["marta/s1"],
+                        "known_by": [{"character": "ion", "since_day": start, "how": "heard it"}],
+                    }
+                )
             return reply(json.dumps(data))
         if "runs the place's systems" in system:
             self.calls.append("night")
@@ -73,6 +84,7 @@ class Night:
                     "what": "Dims the quay lights.",
                     "perceived": "Whoever walks the quay.",
                     "logged_as": "power saving",
+                    "when": self.when,
                 }
             ] * self.interventions
             return reply(json.dumps({"intent": "Watch.", "interventions": ivs, "private": "Hm."}))
@@ -251,3 +263,33 @@ async def test_a_session_remembers_recent_notes_and_says_the_ritual_once(setup):
     # The played session becomes that day's note.
     [n] = records.notes(canon, character="ion", start=4, end=4)
     assert n.told == "Ion talks about the shell."
+
+
+async def test_an_intervention_set_up_at_night_happens_in_the_next_round(setup):
+    engine, night, provider = setup
+    canon = engine.universe.canon
+    night.when = "the next time Ion walks the quay"
+    first = await run_round(
+        engine, RoundSpec("a1-r1", "a1", 3, 9, ["marta", "ion"]), CostMeter(1.0)
+    )
+    # Nothing happened tonight, so there is no night referee: it waits for its moment.
+    assert night.calls == ["character", "referee", "night"]
+    assert first.night[0].fact_ids == {}
+    assert "Set up for:" in first.report.read_text(encoding="utf-8")
+
+    night.when = ""
+    second = await run_round(
+        engine, RoundSpec("a1-r2", "a1", 10, 16, ["marta", "ion"]), CostMeter(1.0)
+    )
+    ref = _request(provider, "# Round a1-r2")
+    ref = next(
+        r
+        for r in provider.requests
+        if r["messages"][0]["content"].startswith("You are the referee")
+        and "# Round a1-r2" in r["messages"][1]["content"]
+    )
+    assert "## Set up in secret beforehand" in ref["messages"][1]["content"]
+    bell = canon.get_fact(second.fact_ids["armed"])
+    assert {k.character for k in canon.who_knows(bell.id)} == {"ion", "marta"}
+    # Played once: a third round does not see it again.
+    assert records.pending_armed(canon, 17, 23) == []

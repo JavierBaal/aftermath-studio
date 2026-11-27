@@ -14,10 +14,12 @@ from dataclasses import dataclass
 
 from aftermath.canon import Canon
 
-from .models import DailySession, SystemReading
+from .models import DailySession, Intervention, SystemReading
 
 NOTE = "session_note"
 READING = "system_reading"
+ARMED = "armed_intervention"
+SPENT = "armed_spent"
 
 
 @dataclass(frozen=True)
@@ -105,3 +107,50 @@ def note_line(note: Note, *, with_kept_back: bool) -> str:
     if with_kept_back and note.kept_back:
         line += f" Kept back: {note.kept_back}"
     return line
+
+
+@dataclass(frozen=True)
+class Armed:
+    """An intervention a special agent set up at night for the coming days."""
+
+    key: str
+    agent: str
+    first_day: int
+    last_day: int
+    intervention: Intervention
+
+
+def log_armed(canon: Canon, armed: Armed) -> None:
+    canon.log_event(
+        ARMED,
+        armed.agent,
+        {
+            "key": armed.key,
+            "first_day": armed.first_day,
+            "last_day": armed.last_day,
+            "intervention": armed.intervention.model_dump(),
+        },
+    )
+
+
+def pending_armed(canon: Canon, start: int, end: int) -> list[Armed]:
+    """Armed interventions that could happen between ``start`` and ``end`` and have not
+    been played in a round yet."""
+    spent = {e["data"].get("key") for e in canon.events(SPENT)}
+    out = []
+    for e in canon.events(ARMED):
+        d = e["data"]
+        if d.get("key") in spent:
+            continue
+        first, last = int(d.get("first_day", 0)), int(d.get("last_day", 0))
+        if last < start or first > end:
+            continue
+        out.append(
+            Armed(d["key"], e["actor"], first, last, Intervention(**d.get("intervention", {})))
+        )
+    return out
+
+
+def spend_armed(canon: Canon, armed: list[Armed], round_id: str) -> None:
+    for a in armed:
+        canon.log_event(SPENT, a.agent, {"key": a.key, "round": round_id})
