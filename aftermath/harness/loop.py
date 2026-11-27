@@ -35,6 +35,9 @@ class AgentFailed(RuntimeError):
 class Caps:
     max_turns: int = 6
     max_output_tokens: int = 4096
+    # How many times a rejected answer (cut off, unreadable or invalid) is sent back
+    # with the problem before the agent fails.
+    max_retries: int = 1
 
 
 class CostMeter:
@@ -186,9 +189,10 @@ async def run_agent[T: BaseModel](
             if problems:
                 raise _Unreadable("; ".join(problems[:12]))
         except _Unreadable as problem:
-            if retries:
+            if retries >= caps.max_retries:
                 raise AgentFailed(
-                    f"{actor or 'agent'}: answer not accepted after a retry: {problem}"
+                    f"{actor or 'agent'}: answer not accepted after {retries} "
+                    f"retr{'y' if retries == 1 else 'ies'}: {problem}"
                 ) from None
             if last_turn:
                 raise AgentFailed(

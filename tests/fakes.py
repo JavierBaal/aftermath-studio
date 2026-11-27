@@ -125,7 +125,7 @@ class World:
     def __init__(self):
         self.referee_calls = 0
         self.character_calls = 0
-        self.referee_mode = "ok"  # ok | skip_once | always_bad
+        self.referee_mode = "ok"  # ok | skip_once | skip_twice | always_bad
         self.character_override = None
 
     def __call__(self, body):
@@ -134,7 +134,9 @@ class World:
             self.referee_calls += 1
             if self.referee_mode == "always_bad":
                 return reply("not json")
-            skip = self.referee_mode == "skip_once" and self.referee_calls == 1
+            skip = (self.referee_mode == "skip_once" and self.referee_calls == 1) or (
+                self.referee_mode == "skip_twice" and self.referee_calls <= 2
+            )
             return reply(referee_answer(user, skip_last=skip), hit=500, miss=500)
         self.character_calls += 1
         if self.character_override and self.character_calls == 1:

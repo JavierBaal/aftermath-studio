@@ -66,6 +66,14 @@ async def test_referee_must_account_for_every_action(setup):
     assert len(out.fact_ids) == 2
 
 
+async def test_the_referee_gets_two_chances_to_fix_its_answer(setup):
+    engine, world, _provider = setup
+    world.referee_mode = "skip_twice"
+    out = await run_round(engine, RoundSpec("a1-r1", "a1", 3, 9, ["marta", "ion"]), CostMeter(1.0))
+    assert world.referee_calls == 3
+    assert len(out.fact_ids) == 2
+
+
 async def test_characters_cannot_pass_on_facts_they_do_not_know(setup):
     engine, world, provider = setup
     world.character_override = {

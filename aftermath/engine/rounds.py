@@ -53,7 +53,12 @@ class Engine:
     # that reasoning as output, and a cut-off answer costs a whole extra turn. The cost
     # cap is what limits spending.
     character_caps: Caps = field(default_factory=lambda: Caps(max_turns=4, max_output_tokens=8192))
-    referee_caps: Caps = field(default_factory=lambda: Caps(max_turns=2, max_output_tokens=16384))
+    # The referee answers for the whole cast at once: with a dozen characters its
+    # reasoning alone can pass 16k tokens, and one validation slip should not lose the
+    # round, so it gets more room and two chances to fix its answer.
+    referee_caps: Caps = field(
+        default_factory=lambda: Caps(max_turns=3, max_output_tokens=32768, max_retries=2)
+    )
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
 
     @property
