@@ -113,3 +113,56 @@ class RoundResolution(BaseModel):
         default_factory=list,
         description="New open questions, promises or mysteries planted this round, one sentence each.",
     )
+
+
+# --------------------------------------------------------------------- sessions
+
+
+class VisitorLine(BaseModel):
+    says: str = Field(
+        description="Exactly what the character says aloud now, in the first person, as spoken "
+        "words: one to four sentences. No stage directions, no narration."
+    )
+    close: bool = Field(
+        default=False,
+        description="True when the character ends the session with this line. The closing "
+        "ritual is added for you.",
+    )
+    private: str = Field(
+        description="In the first person: what the character thinks and does not say. Nobody "
+        "in the world reads this."
+    )
+
+
+class ListenerLine(BaseModel):
+    says: str = Field(
+        description="Exactly what your character says aloud now: short, usually a question. "
+        "No stage directions, no narration."
+    )
+    private: str = Field(
+        description="In the first person: what your character thinks and does not say. Nobody "
+        "in the world reads this."
+    )
+
+
+class SessionFact(BaseModel):
+    key: str = Field(description="A short local key, unique in your answer: s1, s2...")
+    text: str = Field(
+        description="The fact, in one or two plain sentences, as true in the world. A claim "
+        "is recorded as a claim: 'Gus tells Alma he heard the knocks twice', not 'Gus heard "
+        "the knocks twice'."
+    )
+    how_visitor: str = Field(
+        description="How the visitor knows it, briefly ('lo contó en su sesión', 'Alma se "
+        "lo preguntó')."
+    )
+    how_listener: str = Field(description="How the listener knows it, briefly.")
+
+
+class SessionResolution(BaseModel):
+    summary: str = Field(description="Two or three sentences on what happened in the session.")
+    facts: list[SessionFact]
+    open_threads: list[str] = Field(
+        default_factory=list,
+        description="New open questions or mysteries planted in the session, one sentence each.",
+    )

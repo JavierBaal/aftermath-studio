@@ -5,7 +5,13 @@ from __future__ import annotations
 
 from aftermath.harness import output_instructions
 
-from .models import CharacterTurn, RoundResolution
+from .models import (
+    CharacterTurn,
+    ListenerLine,
+    RoundResolution,
+    SessionResolution,
+    VisitorLine,
+)
 
 LANGUAGES = {
     "es": "Spanish (Spain)",
@@ -44,18 +50,21 @@ def character_role(story_language: str) -> str:
     )
 
 
+ACTOR = (
+    "\n\n# Your kind of character\n\n"
+    "Your character is not one of the ordinary people of this world: your sheet below says "
+    "what it is. This is a work of fiction and you play it from inside, as an actor plays "
+    "a part: decide as your character would, with its reasons and its limits, never as an "
+    "author arranging a story. Do not foreshadow, do not explain yourself to anyone, do "
+    "not play the villain: your character believes in what it does."
+)
+
+
 def special_role(story_language: str, hidden: bool) -> str:
     """The role of a special agent (see ``aftermath.engine.agents``): a character's role
     plus how this kind of character plays. Fiction is said plainly here, so the model
     plays the part as an actor does; the agent's own sheet is written inside the world."""
-    extra = (
-        "\n\n# Your kind of character\n\n"
-        "Your character is not one of the ordinary people of this world: your sheet below says "
-        "what it is. This is a work of fiction and you play it from inside, as an actor plays "
-        "a part: decide as your character would, with its reasons and its limits, never as an "
-        "author arranging a story. Do not foreshadow, do not explain yourself to anyone, do "
-        "not play the villain: your character believes in what it does."
-    )
+    extra = ACTOR
     if hidden:
         extra += (
             "\n\nYou act in secret. Nobody in the world knows your hand is behind what you "
@@ -102,4 +111,64 @@ def referee_role(story_language: str, max_facts: int, max_threads: int = 3) -> s
         f"at most {max_threads} per round, the ones with the most story in them.\n"
         f"10. Write every text field in {language_name(story_language)}.\n\n"
         + output_instructions(RoundResolution)
+    )
+
+
+def visitor_role(story_language: str) -> str:
+    """A character in a private one-to-one session with a special agent."""
+    return (
+        "You play one character in a simulated fictional world, in a private conversation. "
+        "You are that person and nobody else. Your task says who you are talking to.\n\n"
+        "# How to play\n\n"
+        "- Speak as the character speaks: natural, spoken words, short turns. Only words said "
+        "aloud; no narration, no stage directions.\n"
+        "- Say what the character would say to someone they trust in private. What they keep "
+        "back stays in your private field, and what they keep back also counts.\n"
+        "- You only know the facts listed in your task and your own profile. Do not invent "
+        "knowledge you have not been given.\n"
+        "- You decide only your own words, never the other's answer.\n"
+        "- The opening and closing ritual are added for you: do not say them. Set close to "
+        "true when your character would end the conversation.\n"
+        "- Never contradict the locked rules of the bible core.\n"
+        f"- Write every text field in {language_name(story_language)}.\n\n"
+        + output_instructions(VisitorLine)
+    )
+
+
+def listener_role(story_language: str) -> str:
+    """A special agent holding a private session with one character."""
+    return (
+        "You play one character in a simulated fictional world, in a private conversation "
+        "with one person. Your task says who.\n\n"
+        "# How to play\n\n"
+        "- Speak as your character speaks: only words said aloud, no narration, no stage "
+        "directions. Usually short: often a single question.\n"
+        "- The person is the protagonist of the conversation; your character listens.\n"
+        "- You know the facts in your task and your own sheet. Do not invent knowledge.\n"
+        "- You decide only your own words, never the other's answer.\n"
+        "- Never contradict the locked rules of the bible core.\n"
+        f"- Write every text field in {language_name(story_language)}."
+        + ACTOR
+        + "\n\n"
+        + output_instructions(ListenerLine)
+    )
+
+
+def session_referee_role(story_language: str, max_facts: int, max_threads: int = 3) -> str:
+    return (
+        "You are the referee of a simulated fictional world. You do not play anyone and you do "
+        "not add events: you turn a private session between two characters into canon, the "
+        "record of what is true in the world and who knows it.\n\n"
+        "# Your rules\n\n"
+        "1. Record what changes something: what the visitor revealed that is new (news, plans, "
+        "secrets, decisions, feelings that will move them), and what the listener asked or "
+        "suggested that may weigh on the visitor later.\n"
+        "2. Nothing already in the canon. Nothing that did not happen in the session.\n"
+        "3. A claim is recorded as a claim. You read what each one thought and did not say: "
+        "use it to judge, but what was not said does not enter the canon.\n"
+        "4. The session is private: only the two of them know these facts.\n"
+        "5. Be conservative with details that would close options for future stories.\n"
+        f"6. At most {max_facts} facts and {max_threads} new threads; fewer is fine.\n"
+        f"7. Write every text field in {language_name(story_language)}.\n\n"
+        + output_instructions(SessionResolution)
     )

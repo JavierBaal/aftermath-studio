@@ -198,6 +198,22 @@ def build_server(studio: Studio) -> MCPServer:
             universe, arc_id or None, rounds, days_per_round, start_day, characters, max_cost_usd
         )
 
+    async def run_session(
+        universe: str,
+        character: str,
+        day: int | None = None,
+        focus: str = "",
+        trial: bool = True,
+        max_cost_usd: float | None = None,
+    ) -> str:
+        """Run a private session between a character and the universe's session listener
+        (sessions in universe.yaml): two agents talking in turns, with the opening and
+        closing ritual, then the referee records what changed, known only by the two.
+        focus: what is on the character's mind today (optional). trial=true (the default)
+        writes nothing to the canon. Returns a task id; the transcript goes to
+        episodes/sessions/ or episodes/_trials/sessions/."""
+        return studio.run_session(universe, character, day, focus, trial, max_cost_usd)
+
     async def task_status(task_id: str = "") -> str:
         """State of a simulation task: rounds done, the round running now, what it has
         spent, and at the end the summary of each round. Without an id, lists the tasks."""
@@ -220,6 +236,7 @@ def build_server(studio: Studio) -> MCPServer:
         relate,
         run_trial,
         run_arc,
+        run_session,
         task_status,
         round_summary,
     ):

@@ -19,9 +19,10 @@ from aftermath.canon import CanonError, Document, Universe, create_universe, ope
 from aftermath.canon.seed import seed_universe
 from aftermath.canon.store import CharacterStatus, Resolution
 from aftermath.canon.universe import CORE, CORE_WORD_LIMIT
-from aftermath.engine import Engine, RoundSpec, run_arc
+from aftermath.engine import Engine, RoundSpec, run_arc, run_session
 from aftermath.engine.report import arc_folder
-from aftermath.harness import ChatClient, Settings, load_rates
+from aftermath.engine.sessions import session_config
+from aftermath.harness import ChatClient, CostMeter, Settings, load_rates
 
 from .tasks import Task, TaskRegistry, TaskState
 
@@ -580,6 +581,62 @@ class Studio:
             start_day=start_day,
             characters=characters,
             max_cost_usd=max_cost_usd,
+        )
+
+    def run_session(
+        self,
+        universe: str,
+        character: str,
+        day: int | None = None,
+        focus: str = "",
+        trial: bool = True,
+        max_cost_usd: float | None = None,
+    ) -> str:
+        u = self.universe(universe)
+        if not self.settings.agents_api_key:
+            raise StudioError("AGENTS_API_KEY is not set in the server's .env")
+        try:
+            cfg = session_config(u)
+        except CanonError as ex:
+            raise StudioError(str(ex)) from ex
+        c = u.canon.get_character(character)
+        if c is None or c.status != "active":
+            raise StudioError(f"{character!r} is not an active character")
+        if character == cfg.listener:
+            raise StudioError("the listener cannot hold a session with itself")
+        day = max(u.canon.last_day(), 1) if day is None else day
+        if day < 0:
+            raise StudioError("the day cannot be negative")
+        cap = self.settings.max_cost_per_operation if max_cost_usd is None else max_cost_usd
+        kind = "session trial" if trial else "session"
+        description = f"{kind} with {character} on day {day}"
+
+        async def job(task: Task) -> tuple[TaskState, str]:
+            meter = CostMeter(cap)
+            task.progress(f"{character} talking with {cfg.listener}", 0, 0.0)
+            async with self._client() as client:
+                out = await run_session(
+                    self._engine(u, client), character, day, meter, focus=focus, trial=trial
+                )
+            task.progress(spent=out.cost_usd, steps_done=1)
+            rel = out.transcript.relative_to(u.root).as_posix()
+            spoken = len([ln for ln in out.lines if not ln.ritual])
+            lines = [
+                f"{description}: {spoken} lines, ${out.cost_usd:.4f}.",
+                out.resolution.summary,
+                f"{len(out.resolution.facts)} fact(s)"
+                + (" (trial: nothing entered the canon)." if trial else " entered the canon."),
+                f"Transcript in {rel}; read it with read_document.",
+            ]
+            return "done", "\n".join(lines)
+
+        try:
+            task = self.tasks.start(kind, universe, description, 1, job)
+        except RuntimeError as ex:
+            raise StudioError(str(ex)) from ex
+        return (
+            f"Started {task.id}: {description}, cost cap ${cap:.2f}. Check it with "
+            "task_status; a session usually takes two to five minutes."
         )
 
     def task_status(self, task_id: str = "") -> str:

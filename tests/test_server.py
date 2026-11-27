@@ -28,6 +28,7 @@ TOOLS = {
     "relate",
     "run_trial",
     "run_arc",
+    "run_session",
     "task_status",
     "round_summary",
 }
@@ -277,3 +278,8 @@ async def test_task_status_without_tasks(studio):
     with pytest.raises(StudioError, match="do not survive a restart"):
         studio.task_status("task-9")
     await asyncio.sleep(0)
+
+
+async def test_a_session_needs_the_universe_to_declare_its_listener(harbour):
+    with pytest.raises(StudioError, match="sessions.listener"):
+        harbour.run_session("harbour", "ion")
