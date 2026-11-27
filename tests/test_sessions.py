@@ -145,6 +145,16 @@ async def test_the_visitor_is_made_to_close_when_the_exchanges_run_out(setup):
     assert not out.closed_by_visitor
 
 
+async def test_the_session_referee_has_its_own_small_limits(setup):
+    engine, _talk, provider = setup
+    engine.universe.config["sessions"]["max_facts"] = 2
+    await run_session(engine, "ion", 4, CostMeter(1.0), trial=True)
+    assert "At most 2 facts and 1 new threads" in provider.requests[-1]["messages"][0]["content"]
+    engine.universe.config["sessions"]["max_threads"] = 0
+    with pytest.raises(Exception, match="new threads; the limit is 0"):
+        await run_session(engine, "ion", 4, CostMeter(1.0), trial=True)
+
+
 async def test_sessions_need_a_special_agent_listener(setup):
     engine, _talk, _provider = setup
     engine.universe.config["sessions"]["listener"] = "ion"

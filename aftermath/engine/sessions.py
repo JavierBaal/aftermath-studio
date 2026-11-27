@@ -8,6 +8,8 @@ a daily log. A universe declares them in ``universe.yaml``::
       opening: ["Alma, ¿estás ahí?", "Siempre. Registro privado abierto. Te escucho."]
       closing: ["Cierra registro.", "Registro cifrado y cerrado. Descansa."]
       max_exchanges: 8
+      max_facts: 3                   # what the referee may record from one session
+      max_threads: 1
 
 The visitor and the listener are two agents that speak in turns, each from what it
 knows, until the visitor closes or the exchanges run out. Then the referee turns what
@@ -41,6 +43,8 @@ class SessionConfig:
     opening: tuple[str, str] | None = None
     closing: tuple[str, str] | None = None
     max_exchanges: int = 8
+    max_facts: int = 3
+    max_threads: int = 1
 
 
 @dataclass
@@ -87,6 +91,8 @@ def session_config(universe: Universe) -> SessionConfig:
         opening=pair("opening"),
         closing=pair("closing"),
         max_exchanges=max(int(raw.get("max_exchanges") or 8), 1),
+        max_facts=max(int(raw.get("max_facts") or 3), 1),
+        max_threads=max(int(raw.get("max_threads", 1) or 0), 0),
     )
 
 
@@ -273,10 +279,10 @@ async def run_session(
 
     def check(r: SessionResolution) -> list[str]:
         p = []
-        if len(r.facts) > engine.max_facts:
-            p.append(f"{len(r.facts)} facts; the limit is {engine.max_facts}")
-        if len(r.open_threads) > engine.max_threads:
-            p.append(f"{len(r.open_threads)} new threads; the limit is {engine.max_threads}")
+        if len(r.facts) > cfg.max_facts:
+            p.append(f"{len(r.facts)} facts; the limit is {cfg.max_facts}")
+        if len(r.open_threads) > cfg.max_threads:
+            p.append(f"{len(r.open_threads)} new threads; the limit is {cfg.max_threads}")
         keys = [f.key for f in r.facts]
         if len(keys) != len(set(keys)):
             p.append("fact keys must be unique")
@@ -287,7 +293,7 @@ async def run_session(
         rates=engine.rates,
         model=engine.referee_model,
         prefix=Prefix(
-            session_referee_role(engine.language, engine.max_facts, engine.max_threads),
+            session_referee_role(engine.language, cfg.max_facts, cfg.max_threads),
             core,
             secret=referee_secrets(state),
         ),
