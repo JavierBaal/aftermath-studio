@@ -41,6 +41,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Characters no longer decide what they find: their actions say what they look for, and the referee decides what is there from the hidden truth and the pace. A fact is one event; the listener no longer makes up past records, and a session's referee does not take such claims as facts.
 - Nothing physical happens that nobody did: a sound or a light that no action and no secret set-up causes enters as a character's perception, and no system registers it.
 - A referee who leaves one or two actions out no longer stops the round after its retries: those actions are discarded, and the report says the referee left them out.
 - The pace no longer makes the referee discard everyday life, romance or the cast's conflicts: it limits only what brings the hidden truth closer.
