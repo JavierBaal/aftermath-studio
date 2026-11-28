@@ -25,6 +25,7 @@ class Night:
     def __init__(self):
         self.interventions = 1
         self.when = ""
+        self.forget = False
         self.calls: list[str] = []
 
     def __call__(self, body):
@@ -59,6 +60,8 @@ class Night:
             self.calls.append("referee")
             data = json.loads(referee_answer(user))
             start = int(ROUND.search(user).group(2))
+            if self.forget:
+                data["facts"], data["learned"] = [], []
             data["system_log"] = [
                 {"day": start + 1, "system": "cameras", "reading": "Ion walks the quay at dawn."}
             ]
@@ -293,3 +296,12 @@ async def test_an_intervention_set_up_at_night_happens_in_the_next_round(setup):
     assert {k.character for k in canon.who_knows(bell.id)} == {"ion", "marta"}
     # Played once: a third round does not see it again.
     assert records.pending_armed(canon, 17, 23) == []
+
+
+async def test_a_referee_who_forgets_an_action_does_not_cost_the_round(setup):
+    engine, night, _ = setup
+    night.forget = True
+    out = await run_round(engine, RoundSpec("a1-r1", "a1", 3, 9, ["marta", "ion"]), CostMeter(1.0))
+    assert night.calls.count("referee") == 1  # not sent back
+    [d] = [d for d in out.resolution.discarded if d.action_id == "ion/1"]
+    assert "left it out" in d.reason

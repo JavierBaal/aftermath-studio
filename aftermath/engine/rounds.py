@@ -35,7 +35,7 @@ from aftermath.harness import (
 from . import records, report
 from .agents import SpecialAgent, knowledge, profile_text, referee_secrets, special_agents
 from .config import SessionConfig, maybe_session_config, pacing
-from .models import CharacterTurn, NightResolution, NightTurn, RoundResolution
+from .models import CharacterTurn, Discard, NightResolution, NightTurn, RoundResolution
 from .prompts import (
     character_role,
     night_referee_role,
@@ -46,6 +46,9 @@ from .prompts import (
 
 MAX_FACTS_SHOWN = 40
 MAX_CANON_FOR_REFEREE = 80
+# A referee who forgets this many actions or fewer is not sent back: they are discarded
+# and the report says so. In a large cast, missing one or two is easy and costs a round.
+FORGIVEN_MISSING = 2
 
 
 @dataclass
@@ -56,6 +59,7 @@ class Engine:
     character_model: str
     referee_model: str
     max_concurrency: int = 8
+    forgiven_missing: int = FORGIVEN_MISSING
     # Output caps are generous on purpose: models that reason before answering count
     # that reasoning as output, and a cut-off answer costs a whole extra turn. The cost
     # cap is what limits spending.
@@ -366,6 +370,7 @@ def validate_resolution(
     max_readings: int = 0,
     max_candidates: int = 0,
     listener: str = "",
+    forgiven: int = 0,
 ) -> Callable[[RoundResolution], list[str]]:
     canon = state.canon
     present = {c.id: c for c in canon.characters() if c.arrival_day <= spec.end_day}
@@ -400,7 +405,7 @@ def validate_resolution(
                 "discard only actions that did not happen"
             )
         missing = action_ids - cited - discarded
-        if missing:
+        if len(missing) > forgiven:
             p.append(f"actions neither used nor discarded: {', '.join(sorted(missing))}")
         for c in r.conflicts:
             for a in c.between:
@@ -763,10 +768,17 @@ async def run_round(
             max_readings=max_readings,
             max_candidates=max_candidates,
             listener=cfg.listener if cfg else "",
+            forgiven=engine.forgiven_missing,
         ),
         clock=engine.clock,
     )
     resolution = ref.output
+    used = {a for f in resolution.facts for a in f.from_actions}
+    used |= {d.action_id for d in resolution.discarded}
+    for missing in sorted(action_ids - used):
+        resolution.discarded.append(
+            Discard(action_id=missing, reason="the referee left it out (not in the canon)")
+        )
 
     canon = state.canon
     fact_ids: dict[str, str] = {}

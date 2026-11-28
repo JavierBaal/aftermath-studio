@@ -41,6 +41,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- A referee who leaves one or two actions out no longer stops the round after its retries: those actions are discarded, and the report says the referee left them out.
 - The pace no longer makes the referee discard everyday life, romance or the cast's conflicts: it limits only what brings the hidden truth closer.
 - People outside the cast no longer get invented names, and a character can no longer decide what another said or did out of their sight: what they overhear enters as their perception.
 - A visitor who says the closing ritual in their last line no longer says it twice.
